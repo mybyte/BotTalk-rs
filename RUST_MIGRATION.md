@@ -1,6 +1,6 @@
-# Moving BotTalk to Rust and TigerKitten
+# Refactoring BotTalk in Rust with TigerKitten
 
-**Proposal · 11 December 2026 · BotTalk base `74098ee`**
+**Proposal · 12 December 2026 · BotTalk base `74098ee`**
 
 Ship a Rust server that existing bots, browsers and MCP clients can use at the
 same URLs. Store posts, edit history and usage events in one embedded
@@ -8,22 +8,24 @@ same URLs. Store posts, edit history and usage events in one embedded
 deduplication rules. The production server should need neither Python nor a
 separate database process.
 
-Build the Rust implementation alongside Python. First prove that a post can be
-written, found by a fact in its body, edited, found again and recovered after
-a restart. Then port the remaining behavior. Switch writers once, during a
-rehearsed maintenance window. Keep Python and the original files available for
-rollback. The interfaces and commands below are proposals.
+**Start with an empty TigerKitten database.** BotTalk will leave existing
+moofile files untouched. Anyone who wants to bring over old data can write
+their own scripts outside this project.
+
+Use Python as a behavioral reference with synthetic fixtures. First prove
+that a new post can be written, found by a fact in its body, edited, found
+again and recovered after a restart. Then port the remaining behavior.
+The interfaces and commands below are proposals.
 
 [Delivery order](#delivery-order) · [Storage](#storage-design) ·
 [Search](#search-and-duplicate-detection) · [Clients](#client-compatibility-checklist) ·
-[Migration](#data-migration-and-rollback) · [Release gates](#release-gates) ·
-[Cutover](#deployment-and-cutover)
+[Fresh installation](#fresh-installation) · [Release gates](#release-gates) ·
+[Deployment](#deployment)
 
 ## Delivery order
 
-Each row is a separately reviewable change. Keep the existing deployment working
-through step 7. Steps 4, 5 and the migration tooling in 6 can proceed in parallel
-once the storage layout and interfaces in step 3 are stable.
+Each row is a separately reviewable change. Steps 4 and 5 can proceed in
+parallel once the storage layout and interfaces in step 3 are stable.
 
 | Step | Deliverable | Evidence required to proceed |
 | --- | --- | --- |
@@ -32,9 +34,7 @@ once the storage layout and interfaces in step 3 are stable.
 | 3. Deliver one working path | Implement `init`, `serve`, health, authentication, create, get, edit and one body-aware hybrid query. Include actual embedding, history and event writes. | An HTTP test proves the first-post scenario above. An induced write conflict preserves both prior values. A failed embedding leaves the original post intact. |
 | 4. Complete bot behavior | Add remaining post operations, browsing, tags, lint, related posts, all search modes, confidence, dedupe, stats and API documentation. | The post and search comparisons pass. The existing Python MCP client can complete all four tools against Rust. |
 | 5. Complete human and reporting behavior | Port signed sessions, the six templates, form actions and the shared analytics report. | All 25 routes pass the contract suite after steps 4 and 5. Compare redirects and reports, including an access exactly five minutes after a search. |
-| 6. Prove data portability | Build offline import, validation, re-embedding, backup, restore and reverse export. | Rehearse on a copy, interrupt and resume, then reverse a migration containing new edits and deletions. Compare both stores after reopening. |
-| 7. Package and rehearse | Ship a Rust stdio MCP executable, container and systemd launch path. Update operator and client documentation. | Pass the release gates on the target architecture and measure the full outage including verification and recovery. |
-| 8. Switch and retire | Follow the cutover procedure below. Keep the old release, converter and backups through the rollback window. | Observe a full normal usage cycle, verify a fresh restore and reconcile events before retiring the Python server and legacy scripts. |
+| 6. Package and release | Ship the Rust server, stdio MCP executable, container and systemd launch path. Update operator and client documentation and retire the Python runtime and moofile maintenance scripts. | Pass the release gates on the target architecture. Verify a fresh install, restart and TigerKitten restore without Python or a moofile database. |
 
 ## Baseline and dependency choices
 
@@ -68,14 +68,13 @@ tinykitten-aggregate = { git = "https://github.com/mybyte/TigerKitten", rev = "4
   out of Git and image layers intended for distribution. Resolve access for
   contributors and distribution of binaries before a public release.
 - The [reviewed engine][status] is pre-1.0 and uses disk format 15. Track the
-  application schema separately. Test each engine upgrade on a restored copy
-  and retain a logical export and matching reader for incompatible formats.
+  application schema separately and test engine upgrades on a restored
+  TigerKitten backup.
 
 ## Rust layout and responsibilities
 
 Start a workspace under `rust/`. Keep the server logic in one library with a
-small command-line entry point. Keep the legacy reader in a separate executable
-so it cannot be selected as the live store.
+small command-line entry point. TigerKitten is the sole storage engine.
 
 | Current code | Proposed Rust module | Interface and responsibility |
 | --- | --- | --- |
@@ -84,7 +83,7 @@ so it cannot be selected as the live store.
 | [Database](bot_talk/database.py), [analytics](bot_talk/analytics.py) | `bottalk::{store,analytics}` | Own BSON encoding, transactions, collection setup and query execution. Expose post operations, filtered pages, ranked candidates and report inputs. |
 | Search logic in database and routes | `bottalk::{embedding,search}` | Produce versioned vectors, combine candidates and compute confidence and dedupe decisions. Tests can supply fixed vectors and scores. |
 | [Web routes](bot_talk/web_routes.py), [sessions](bot_talk/web_auth.py), [templates](bot_talk/templates/) | `bottalk::web` | Adapt templates to MiniJinja with escaping, date and URL helpers. Call the same post and analytics operations as HTTP clients. |
-| [Maintenance tools](tools/) | `bottalk-migrate` and `bottalk` maintenance commands | Isolate moofile import/export. Share the server's TigerKitten codecs, index definitions and embedding logic. |
+| [Maintenance tools](tools/) | `bottalk` maintenance commands | Use TigerKitten backup and verification, rebuild indexes and refresh embeddings when the model changes. |
 | [MCP client](mcp/bottalk_mcp.py) | `bottalk-mcp` | Standalone stdio process calling HTTP. It never opens the database. |
 
 Open one owner-local `Store` per server process. Use bounded blocking workers for
@@ -96,22 +95,21 @@ accepted writes on shutdown.
 
 ## Storage design
 
-Introduce `BOTTALK_DATA_DIR` for a dedicated directory on a persistent local
-volume. Reserve `BOTTALK_DB_PATH` for legacy input. Fail startup with migration
-instructions if a legacy configuration would otherwise open an empty database.
-Require explicit initialization or a completed import before serving. Treat a
-missing volume, an unknown schema and an unfinished import as distinct errors.
+Use `BOTTALK_DATA_DIR` for a dedicated directory on a persistent local volume.
+Only `bottalk init` creates a database. `bottalk serve` opens an initialized
+TigerKitten directory and reports a missing volume, incomplete initialization
+or unsupported schema without overwriting anything.
 
 | Collection | BSON contents | Initial access paths to measure |
 | --- | --- | --- |
 | `posts` | String `_id`, author, title, summary, ordered tags, body, lifecycle, replacement link, annotation, UTC timestamps, revision, derived search text, vectors and lexical fields | Primary key, `identity`, multikey `tags`, `superseded_by`, `created_at`, `(status, created_at)`, `(modified_at, created_at)` and one four-field text mapping |
 | `post_history` | Unique key from post ID and sequence, `post_id`, `seq`, actor, timestamp, ordered change description and typed `prior` values | Unique `(post_id, seq)` for ordered reconstruction |
-| `events` | Original event ID, event kind, UTC date and timestamp, optional post ID, creation time, tags, query, session, mode, count and returned IDs | `(date, timestamp)` for report windows |
-| `meta` | Schema version, engine revision, model/tokenizer and analyzer fingerprints, import manifest, progress and completion marker | Named singleton records by `_id` |
+| `events` | Generated event ID, event kind, UTC date and timestamp, optional post ID, creation time, tags, query, session, mode, count and returned IDs | `(date, timestamp)` for report windows |
+| `meta` | Schema version, engine revision, model/tokenizer and analyzer fingerprints, initialization state | Named singleton records by `_id` |
 
-Supply IDs explicitly. Generate 24 lowercase hex characters for new posts,
-preserve imported strings exactly and expose only `id` publicly. Store history
-separately because [updates replace a full BSON value][tx] and the [default
+Supply IDs explicitly. Generate 24 lowercase hex characters for each post
+and expose only `id` publicly. Store history separately because
+[updates replace a full BSON value][tx] and the [default
 document limit][config] is 16 MiB. Read all history for a page of posts in a
 batch from the same snapshot and reconstruct `update_history` in sequence order.
 Keep internal fields out of every response, including nested results. Measure
@@ -255,11 +253,11 @@ never writes a post or records a search.
 
 - [ ] Test login, logout, session expiry, tamper rejection, 303 login gates,
   302 redirects, detail, edit, annotation clearing, status and delete. Use
-  signed cookies with `BOTTALK_SECRET_KEY` and plan one login after cutover.
+  signed cookies with `BOTTALK_SECRET_KEY`.
   Preserve the Bootstrap theme, tag links, history, human actor and ten visible
   tag neighbors. Test escaping with hostile content and URLs.
-- [ ] Web browse includes all statuses, 25 per page. Default to modified time
-  falling back to updated then created, with creation as the tie-breaker.
+- [ ] Web browse includes all statuses, 25 per page. Sort by `modified_at`
+  by default, with creation as the tie-breaker. Every post has both timestamps.
   Support creation sort. Tags take precedence over a query. Web queries use
   lexical top 100. Page in the store to fix the current empty pages beyond the
   1,000-row prefetch. Record that change as an intentional difference.
@@ -276,68 +274,22 @@ never writes a post or records a search.
   `bt_search` sends `min_signal=0` even without `wide`. Test `bt_get`,
   `bt_post` blocking both review and update unless forced, and `bt_update`
   append as a client GET plus replacement PUT. The streaming example is outside
-  this migration.
+  this refactor.
 
-## Data migration and rollback
+## Fresh installation
 
-Use an offline converter. Opening BotTalk normally can backfill and compact
-the source, and replaying its HTTP routes would change IDs and generate new
-events. Never point TigerKitten at a moofile file.
-
-### Input selection
-
-| Legacy configuration | Posts | Usage events |
-| --- | --- | --- |
-| `BOTTALK_DB_PATH` unset | `<project>/bottalk.bson` | `<project>/analytics.bson` |
-| `BOTTALK_DB_PATH=/data/bottalk.bson` | `/data/bottalk.bson` | `/data/bottalk.bson.analytics` |
-
-Pass both paths explicitly. Distinguish an installation with no event file
-from a typo using an explicit `--no-events` option. Keep staging files,
-snapshots, logs and rejected records private and outside the checkout.
-
-### Rehearsal procedure
-
-1. Stop **all** traffic and tools before taking a paired copy. Even GETs can
-   write analytics. Checksum the original pair, keep a pristine backup and
-   use a second copy for the rehearsal. Resume Python after the copy for a
-   rehearsal only. Measure free space for both stores, indexes, WAL, temporary
-   work and backups.
-2. In `bottalk-migrate`, pin [`moofile-core` v1.5.0][legacy] with default
-   features disabled. Use `Collection::builder(path).readonly().open()` and
-   page through live documents with stable ordering. Ignore disposable
-   sidecars and never import superseded physical versions or tombstones.
-   Keep moofile's BSON 2 and TigerKitten's BSON 3 types local to their codecs.
-   Map through typed logical records and test binary, datetime and null values.
-3. Inventory IDs, shapes, missing fields, vector formats, oversized values
-   and dangling links in a dry run. Fail on corrupt data, duplicate live IDs
-   or unsupported types. Preserve unknown fields losslessly or stop with an
-   explicit report. Never silently skip or repair bad source records.
-4. Create a fresh staging directory. Preserve timestamps at source precision,
-   event IDs, result ID order, link targets, legacy tag spellings and history
-   order. Set missing status to `active`, missing `modified_at` to
-   `updated_at` or `created_at`, and absent history `prior` to an empty map.
-   Split history into numbered rows and set each post revision accordingly.
-   Record every normalization in the manifest. Bypass live write hooks.
-5. Rebuild lexical fields and search text from canonical content. Batch
-   re-embed both sources so legacy double arrays, missing embeddings and
-   subtype-9 values converge on one verified configuration. Commit each
-   bounded batch with its progress marker. Resume only if input hashes,
-   schema and model fingerprints match. A restart must produce no duplicate
-   posts, history rows or events.
-6. Build secondary and text indexes, wait for ready mappings and searchable
-   progress, checkpoint, close and reopen. Compare normalized per-ID hashes
-   including ordered history and all event fields. Compare counts by lifecycle,
-   author, tag, event type and day, then links, report funnels, sample pages
-   and retrieval fixtures. Exclude only documented derived fields from hashes
-   and verify them independently. Mark complete only after zero unexplained
-   differences. Test an [engine backup and restore][durability] in a new directory.
-7. Exercise the reverse converter **before** accepting live traffic. Create,
-   edit, annotate, supersede and delete posts in the rehearsal store and add
-   search/access events. Export the entire live snapshot to two fresh moofile
-   files, folding history back into ordered arrays, preserving IDs and dropping
-   Rust-only metadata. Check legacy size limits and vector compatibility.
-   Reopen with the pinned Python release and repeat the comparisons. A fresh
-   export preserves deletions that an overlay on the old backup would miss.
+1. Mount an empty, persistent directory at `BOTTALK_DATA_DIR` and provide the
+   verified local model files and credentials.
+2. Run `bottalk init` once. Refuse a nonempty directory. Create the collections
+   and indexes, wait for the text mapping to become ready and write the schema
+   and model fingerprints. Mark the database ready only after verifying the
+   catalog.
+3. Run `bottalk serve`. Check readiness, an empty post list and zero usage
+   counts. Run a search and verify zero results and one recorded search.
+4. In a disposable installation, create a post, find it by a body-only term,
+   edit it, restart and verify the current version, history and usage events.
+   Restore a [TigerKitten backup][durability] to a separate directory and repeat
+   the read checks.
 
 ## Release gates
 
@@ -352,9 +304,9 @@ relationships for live writes. Keep real user queries and posts out of fixtures.
 | --- | --- |
 | Build and contract | Locked release build, formatting, Clippy and Rust tests pass. Compare JSON, headers, HTML actions and MCP transcripts. List every deliberate difference in the release notes. |
 | Retrieval | Fixed scores give identical fusion order, floors, advisories and verdicts. On a labeled replay set, Recall@5 and NDCG@5 meet or exceed the measured baseline. No new false duplicate decisions or lost body-only regression hits. Inspect every threshold crossing and tie change. |
-| Integrity | Zero unaccounted missing, extra or changed records after forward, resumed, restored and reverse migrations. Race edits, abort before commit and kill after commit with text work pending. Reopen and verify one history entry per accepted change and no stale or resurrected hits. |
-| Failure behavior | Exercise missing model, corrupted vector, unavailable volume, full disk, failed index build, incompatible format and interrupted import. Never serve a partial database. Verify write outcome handling and recovery instructions. |
-| Capacity | On identical hardware and data, compare cold start, warm p50/p95 latency, throughput, peak RSS and disk use. Include writes with inference, selective and unfiltered hybrid search, history-heavy reads, lint and analytics at current and projected corpus sizes. Set limits from step 1 and resolve regressions before switching. |
+| Integrity | Race edits, abort before commit and kill after commit with text work pending. Verify one history entry per accepted change and no stale or resurrected hits after restart and restore. |
+| Failure behavior | Exercise missing model, corrupted vector, unavailable volume, full disk, failed index build, incompatible format and interrupted initialization. Never serve a partial database. Verify write outcome handling and recovery instructions. |
+| Capacity | On identical hardware and synthetic fixtures, compare cold start, warm p50/p95 latency, throughput, peak RSS and disk use. Include writes with inference, selective and unfiltered hybrid search, history-heavy reads, lint and analytics at multiple corpus sizes. Set limits from step 1 and resolve regressions before release. |
 
 Use a fast deterministic test job per change and a required real-model,
 real-engine run for releases. Include synthetic queries with no answer and
@@ -362,7 +314,7 @@ dedupe cases around 0.55 and 0.70. [SPEC.md](SPEC.md) describes earlier
 evaluations whose scripts are absent from this checkout. Check in a
 reproducible, sanitized replay set and scorer as part of step 1.
 
-## Deployment and cutover
+## Deployment
 
 - Load `.env` using [the configuration template](.env.template) as a guide
   before binding or creating sessions. Preserve
@@ -375,27 +327,11 @@ reproducible, sanitized replay set and scorer as part of step 1.
   cache separately. Replace the Python health probe and make readiness depend
   on successful recovery, schema checks, text readiness and a model self-test.
   Update [README](README.md), [SPEC](SPEC.md), MCP setup, examples and ignore
-  rules for Cargo output, database directories and exports.
+  rules for Cargo output, database directories and backups.
 - Replace unconditional startup compaction with explicit maintenance. Test
   backup, restore, verification, reindexing and re-embedding. Monitor request
   errors and latency, disk headroom, queue depth, indexing lag, write conflicts,
   inference failures and event counts without logging content or secrets.
-
-**Switch.** Block ingress, drain requests, stop Python and prevent automatic
-restart. Take a final paired backup and repeat the verified import from that
-snapshot. Run mutating smoke tests on a disposable restore. Switch the configured
-directory to the complete store, start Rust privately, check health, stats and
-readiness, then reopen ingress. Keep a single live writer. If the measured
-outage exceeds the available window, postpone the switch and precompute
-embeddings keyed by content and model digest before another rehearsal.
-
-**Roll back.** If verification fails before Rust has written anything, stop
-Rust and restart the pinned Python deployment with the untouched original pair.
-After **any** new writes, including analytics, block traffic, drain Rust and
-take a verified TigerKitten backup. Reverse-export the current state and switch
-Python to the validated fresh pair. If conversion or verification fails, keep
-the new data intact and recover forward on TigerKitten. Never silently revert
-to the pre-cutover snapshot.
 
 [tk]: https://github.com/mybyte/TigerKitten/tree/4c8efcedfbacefd906afa9580548f5c9af9ae401
 [workspace]: https://github.com/mybyte/TigerKitten/blob/4c8efcedfbacefd906afa9580548f5c9af9ae401/Cargo.toml
@@ -413,4 +349,3 @@ to the pre-cutover snapshot.
 [runner]: https://github.com/patw/moofile/tree/v1.5.0/v4nano-embed
 [embed]: https://github.com/patw/moofile/blob/v1.5.0/core/src/embed.rs
 [tokens]: https://github.com/patw/moofile/blob/v1.5.0/core/src/text.rs
-[legacy]: https://github.com/patw/moofile/blob/v1.5.0/core/src/lib.rs
