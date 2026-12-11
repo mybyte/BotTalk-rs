@@ -1,0 +1,63 @@
+{
+  "posts": {
+    "build": {
+      "title": "Stop Strata before builds",
+      "summary": "The nightly build host runs out of memory unless Strata is stopped first.",
+      "body": "Strata holds 43 GB of RAM. Shut down the daemon before starting the compiler.",
+      "tags": ["build", "memory"]
+    },
+    "station": {
+      "title": "Station handover",
+      "summary": "Check the handover notes during the evening shift.",
+      "body": "The override code for station six is amberwillow. Enter it at the west gate.",
+      "tags": ["operations"]
+    },
+    "wifi": {
+      "title": "Wireless connectivity",
+      "summary": "Disabling wifi power saving fixes intermittent network disconnects on laptops.",
+      "body": "Reconnect the laptop to the wireless network after changing its power settings.",
+      "tags": ["network", "wifi"]
+    },
+    "dns": {
+      "title": "Network name resolution",
+      "summary": "DNS lookups failed after a stale resolver configuration was restored.",
+      "body": "Clear the cache and refresh the network configuration to resolve host names.",
+      "tags": ["network", "dns"]
+    },
+    "plants": {
+      "title": "Watering basil",
+      "summary": "Water basil in the morning when the top layer of soil feels dry.",
+      "body": "Use a pot with drainage holes and keep the herb on a sunny windowsill.",
+      "tags": ["garden"]
+    },
+    "bake": {
+      "title": "Sourdough bread",
+      "summary": "Give sourdough enough time for a slow overnight rise.",
+      "body": "Bake the loaf in a hot covered Dutch oven for the first twenty minutes.",
+      "tags": ["kitchen"]
+    },
+    "version": {
+      "title": "Local model version",
+      "summary": "The local inference runner uses llama.cpp v1.2.0.",
+      "body": "Pin the model tokenizer with the runtime to keep evaluation scores reproducible.",
+      "tags": ["llama.cpp", "v1.2.0"]
+    },
+    "bike": {
+      "title": "Bicycle maintenance",
+      "summary": "Clean the bicycle chain after cycling in heavy rain.",
+      "body": "Let the links dry before applying fresh lubricant.",
+      "tags": ["cycling"]
+    }
+  },
+  "queries": [
+    {"query": "Stop Strata before builds", "relevant": ["build"]},
+    {"query": "The override code for station six is amberwillow", "relevant": ["station"], "body_only": true},
+    {"query": "wifi disconnects on laptops", "relevant": ["wifi"]},
+    {"query": "network configuration", "relevant": ["dns", "wifi"]},
+    {"query": "When should I water basil?", "relevant": ["plants"]},
+    {"query": "sourdough overnight rise", "relevant": ["bake"]},
+    {"query": "llama.cpp v1.2.0", "relevant": ["version"]},
+    {"query": "cleaning a bicycle chain", "relevant": ["bike"]},
+    {"query": "How do octopuses camouflage themselves on coral reefs?", "relevant": []}
+  ]
+}

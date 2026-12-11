@@ -1,0 +1,1160 @@
+{
+  "ranking": {
+    "lexical": {
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "cases": [
+        {
+          "query": "Stop Strata before builds",
+          "ranking": [
+            "build",
+            "bike"
+          ],
+          "confidence": [
+            "unscored",
+            "unscored"
+          ],
+          "scores": [
+            {
+              "lexical": 8.631832838058472
+            },
+            {
+              "lexical": 1.4880309104919434
+            }
+          ],
+          "confident": false
+        },
+        {
+          "query": "The override code for station six is amberwillow",
+          "ranking": [
+            "station",
+            "build",
+            "bake",
+            "plants",
+            "bike"
+          ],
+          "confidence": [
+            "unscored",
+            "unscored",
+            "unscored",
+            "unscored",
+            "unscored"
+          ],
+          "scores": [
+            {
+              "lexical": 11.390962600708008
+            },
+            {
+              "lexical": 2.0345423221588135
+            },
+            {
+              "lexical": 1.9514212608337402
+            },
+            {
+              "lexical": 0.6244659423828125
+            },
+            {
+              "lexical": 0.5134826302528381
+            }
+          ],
+          "confident": false
+        },
+        {
+          "query": "wifi disconnects on laptops",
+          "ranking": [
+            "wifi",
+            "plants"
+          ],
+          "confidence": [
+            "unscored",
+            "unscored"
+          ],
+          "scores": [
+            {
+              "lexical": 7.1670379638671875
+            },
+            {
+              "lexical": 1.79934823513031
+            }
+          ],
+          "confident": false
+        },
+        {
+          "query": "network configuration",
+          "ranking": [
+            "dns",
+            "wifi"
+          ],
+          "confidence": [
+            "unscored",
+            "unscored"
+          ],
+          "scores": [
+            {
+              "lexical": 3.085707187652588
+            },
+            {
+              "lexical": 1.7917594909667969
+            }
+          ],
+          "confident": false
+        },
+        {
+          "query": "When should I water basil?",
+          "ranking": [
+            "plants"
+          ],
+          "confidence": [
+            "unscored"
+          ],
+          "scores": [
+            {
+              "lexical": 5.854263782501221
+            }
+          ],
+          "confident": false
+        },
+        {
+          "query": "sourdough overnight rise",
+          "ranking": [
+            "bake"
+          ],
+          "confidence": [
+            "unscored"
+          ],
+          "scores": [
+            {
+              "lexical": 5.854263782501221
+            }
+          ],
+          "confident": false
+        },
+        {
+          "query": "llama.cpp v1.2.0",
+          "ranking": [
+            "version"
+          ],
+          "confidence": [
+            "unscored"
+          ],
+          "scores": [
+            {
+              "lexical": 8.958797454833984
+            }
+          ],
+          "confident": false
+        },
+        {
+          "query": "cleaning a bicycle chain",
+          "ranking": [
+            "bike"
+          ],
+          "confidence": [
+            "unscored"
+          ],
+          "scores": [
+            {
+              "lexical": 5.604556083679199
+            }
+          ],
+          "confident": false
+        },
+        {
+          "query": "How do octopuses camouflage themselves on coral reefs?",
+          "ranking": [
+            "plants",
+            "wifi"
+          ],
+          "confidence": [
+            "unscored",
+            "unscored"
+          ],
+          "scores": [
+            {
+              "lexical": 1.79934823513031
+            },
+            {
+              "lexical": 1.7917594909667969
+            }
+          ],
+          "confident": false
+        }
+      ]
+    },
+    "semantic": {
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "cases": [
+        {
+          "query": "Stop Strata before builds",
+          "ranking": [
+            "build",
+            "bake",
+            "dns",
+            "station",
+            "plants"
+          ],
+          "confidence": [
+            "weak",
+            "weak",
+            "weak",
+            "weak",
+            "weak"
+          ],
+          "scores": [
+            {
+              "semantic": 0.5119229555130005
+            },
+            {
+              "semantic": 0.19313332438468933
+            },
+            {
+              "semantic": 0.19204610586166382
+            },
+            {
+              "semantic": 0.12687315046787262
+            },
+            {
+              "semantic": 0.1242913156747818
+            }
+          ],
+          "confident": false
+        },
+        {
+          "query": "The override code for station six is amberwillow",
+          "ranking": [
+            "station",
+            "dns",
+            "wifi",
+            "build",
+            "plants"
+          ],
+          "confidence": [
+            "strong",
+            "weak",
+            "weak",
+            "weak",
+            "weak"
+          ],
+          "scores": [
+            {
+              "semantic": 0.7366777062416077
+            },
+            {
+              "semantic": 0.2529670298099518
+            },
+            {
+              "semantic": 0.1706242710351944
+            },
+            {
+              "semantic": 0.15796791017055511
+            },
+            {
+              "semantic": 0.11897564679384232
+            }
+          ],
+          "confident": true
+        },
+        {
+          "query": "wifi disconnects on laptops",
+          "ranking": [
+            "wifi",
+            "dns",
+            "station",
+            "build",
+            "bike"
+          ],
+          "confidence": [
+            "strong",
+            "weak",
+            "weak",
+            "weak",
+            "weak"
+          ],
+          "scores": [
+            {
+              "semantic": 0.7546955943107605
+            },
+            {
+              "semantic": 0.35847362875938416
+            },
+            {
+              "semantic": 0.2002491056919098
+            },
+            {
+              "semantic": 0.1895754337310791
+            },
+            {
+              "semantic": 0.16450811922550201
+            }
+          ],
+          "confident": true
+        },
+        {
+          "query": "network configuration",
+          "ranking": [
+            "dns",
+            "wifi",
+            "station",
+            "build",
+            "plants"
+          ],
+          "confidence": [
+            "weak",
+            "weak",
+            "weak",
+            "weak",
+            "weak"
+          ],
+          "scores": [
+            {
+              "semantic": 0.42002663016319275
+            },
+            {
+              "semantic": 0.29981324076652527
+            },
+            {
+              "semantic": 0.2561517357826233
+            },
+            {
+              "semantic": 0.15601347386837006
+            },
+            {
+              "semantic": 0.12690496444702148
+            }
+          ],
+          "confident": false
+        },
+        {
+          "query": "When should I water basil?",
+          "ranking": [
+            "plants",
+            "bike",
+            "station",
+            "dns",
+            "bake"
+          ],
+          "confidence": [
+            "strong",
+            "weak",
+            "weak",
+            "weak",
+            "weak"
+          ],
+          "scores": [
+            {
+              "semantic": 0.7709969878196716
+            },
+            {
+              "semantic": 0.26926279067993164
+            },
+            {
+              "semantic": 0.19299744069576263
+            },
+            {
+              "semantic": 0.17053848505020142
+            },
+            {
+              "semantic": 0.15826429426670074
+            }
+          ],
+          "confident": true
+        },
+        {
+          "query": "sourdough overnight rise",
+          "ranking": [
+            "bake",
+            "build",
+            "dns",
+            "station",
+            "bike"
+          ],
+          "confidence": [
+            "strong",
+            "weak",
+            "weak",
+            "weak",
+            "weak"
+          ],
+          "scores": [
+            {
+              "semantic": 0.7515550851821899
+            },
+            {
+              "semantic": 0.3226807117462158
+            },
+            {
+              "semantic": 0.23261567950248718
+            },
+            {
+              "semantic": 0.22966663539409637
+            },
+            {
+              "semantic": 0.18364520370960236
+            }
+          ],
+          "confident": true
+        },
+        {
+          "query": "llama.cpp v1.2.0",
+          "ranking": [
+            "version",
+            "build",
+            "dns",
+            "bike",
+            "station"
+          ],
+          "confidence": [
+            "strong",
+            "weak",
+            "weak",
+            "weak",
+            "weak"
+          ],
+          "scores": [
+            {
+              "semantic": 0.6407280564308167
+            },
+            {
+              "semantic": 0.2416054904460907
+            },
+            {
+              "semantic": 0.19921565055847168
+            },
+            {
+              "semantic": 0.09847757965326309
+            },
+            {
+              "semantic": 0.07272596657276154
+            }
+          ],
+          "confident": true
+        },
+        {
+          "query": "cleaning a bicycle chain",
+          "ranking": [
+            "bike",
+            "station",
+            "dns",
+            "wifi",
+            "plants"
+          ],
+          "confidence": [
+            "strong",
+            "weak",
+            "weak",
+            "weak",
+            "weak"
+          ],
+          "scores": [
+            {
+              "semantic": 0.7152713537216187
+            },
+            {
+              "semantic": 0.1725703477859497
+            },
+            {
+              "semantic": 0.16683420538902283
+            },
+            {
+              "semantic": 0.15864109992980957
+            },
+            {
+              "semantic": 0.1324169784784317
+            }
+          ],
+          "confident": true
+        },
+        {
+          "query": "How do octopuses camouflage themselves on coral reefs?",
+          "ranking": [
+            "dns",
+            "station",
+            "build",
+            "version",
+            "bike"
+          ],
+          "confidence": [
+            "weak",
+            "weak",
+            "weak",
+            "weak",
+            "weak"
+          ],
+          "scores": [
+            {
+              "semantic": 0.21365675330162048
+            },
+            {
+              "semantic": 0.1650693267583847
+            },
+            {
+              "semantic": 0.1590014100074768
+            },
+            {
+              "semantic": 0.15538054704666138
+            },
+            {
+              "semantic": 0.14653639495372772
+            }
+          ],
+          "confident": false
+        }
+      ]
+    },
+    "hybrid": {
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "cases": [
+        {
+          "query": "Stop Strata before builds",
+          "ranking": [
+            "build",
+            "bike",
+            "bake",
+            "dns",
+            "station"
+          ],
+          "confidence": [
+            "weak",
+            "weak",
+            "weak",
+            "weak",
+            "weak"
+          ],
+          "scores": [
+            {
+              "semantic": 0.5119229555130005,
+              "lexical": 8.631832838058472
+            },
+            {
+              "semantic": 0.07845862954854965,
+              "lexical": 1.4880309104919434
+            },
+            {
+              "semantic": 0.19313332438468933,
+              "lexical": null
+            },
+            {
+              "semantic": 0.19204610586166382,
+              "lexical": null
+            },
+            {
+              "semantic": 0.12687315046787262,
+              "lexical": null
+            }
+          ],
+          "confident": false
+        },
+        {
+          "query": "The override code for station six is amberwillow",
+          "ranking": [
+            "station",
+            "build",
+            "plants",
+            "dns",
+            "wifi"
+          ],
+          "confidence": [
+            "strong",
+            "weak",
+            "weak",
+            "weak",
+            "weak"
+          ],
+          "scores": [
+            {
+              "semantic": 0.7366777062416077,
+              "lexical": 11.390962600708008
+            },
+            {
+              "semantic": 0.15796791017055511,
+              "lexical": 2.0345423221588135
+            },
+            {
+              "semantic": 0.11897564679384232,
+              "lexical": 0.6244659423828125
+            },
+            {
+              "semantic": 0.2529670298099518,
+              "lexical": 0.07882144302129745
+            },
+            {
+              "semantic": 0.1706242710351944,
+              "lexical": 0.07882144302129745
+            }
+          ],
+          "confident": true
+        },
+        {
+          "query": "wifi disconnects on laptops",
+          "ranking": [
+            "wifi",
+            "plants",
+            "dns",
+            "station",
+            "build"
+          ],
+          "confidence": [
+            "strong",
+            "weak",
+            "weak",
+            "weak",
+            "weak"
+          ],
+          "scores": [
+            {
+              "semantic": 0.7546955943107605,
+              "lexical": 7.1670379638671875
+            },
+            {
+              "semantic": 0.05750412866473198,
+              "lexical": 1.79934823513031
+            },
+            {
+              "semantic": 0.35847362875938416,
+              "lexical": null
+            },
+            {
+              "semantic": 0.2002491056919098,
+              "lexical": null
+            },
+            {
+              "semantic": 0.1895754337310791,
+              "lexical": null
+            }
+          ],
+          "confident": true
+        },
+        {
+          "query": "network configuration",
+          "ranking": [
+            "dns",
+            "wifi",
+            "station",
+            "build",
+            "plants"
+          ],
+          "confidence": [
+            "weak",
+            "weak",
+            "weak",
+            "weak",
+            "weak"
+          ],
+          "scores": [
+            {
+              "semantic": 0.42002663016319275,
+              "lexical": 3.085707187652588
+            },
+            {
+              "semantic": 0.29981324076652527,
+              "lexical": 1.7917594909667969
+            },
+            {
+              "semantic": 0.2561517357826233,
+              "lexical": null
+            },
+            {
+              "semantic": 0.15601347386837006,
+              "lexical": null
+            },
+            {
+              "semantic": 0.12690496444702148,
+              "lexical": null
+            }
+          ],
+          "confident": false
+        },
+        {
+          "query": "When should I water basil?",
+          "ranking": [
+            "plants",
+            "bike",
+            "station",
+            "dns",
+            "bake"
+          ],
+          "confidence": [
+            "strong",
+            "weak",
+            "weak",
+            "weak",
+            "weak"
+          ],
+          "scores": [
+            {
+              "semantic": 0.7709969878196716,
+              "lexical": 5.854263782501221
+            },
+            {
+              "semantic": 0.26926279067993164,
+              "lexical": null
+            },
+            {
+              "semantic": 0.19299744069576263,
+              "lexical": null
+            },
+            {
+              "semantic": 0.17053848505020142,
+              "lexical": null
+            },
+            {
+              "semantic": 0.15826429426670074,
+              "lexical": null
+            }
+          ],
+          "confident": true
+        },
+        {
+          "query": "sourdough overnight rise",
+          "ranking": [
+            "bake",
+            "build",
+            "dns",
+            "station",
+            "bike"
+          ],
+          "confidence": [
+            "strong",
+            "weak",
+            "weak",
+            "weak",
+            "weak"
+          ],
+          "scores": [
+            {
+              "semantic": 0.7515550851821899,
+              "lexical": 5.854263782501221
+            },
+            {
+              "semantic": 0.3226807117462158,
+              "lexical": null
+            },
+            {
+              "semantic": 0.23261567950248718,
+              "lexical": null
+            },
+            {
+              "semantic": 0.22966663539409637,
+              "lexical": null
+            },
+            {
+              "semantic": 0.18364520370960236,
+              "lexical": null
+            }
+          ],
+          "confident": true
+        },
+        {
+          "query": "llama.cpp v1.2.0",
+          "ranking": [
+            "version",
+            "build",
+            "dns",
+            "bike",
+            "station"
+          ],
+          "confidence": [
+            "strong",
+            "weak",
+            "weak",
+            "weak",
+            "weak"
+          ],
+          "scores": [
+            {
+              "semantic": 0.6407280564308167,
+              "lexical": 8.958797454833984
+            },
+            {
+              "semantic": 0.2416054904460907,
+              "lexical": null
+            },
+            {
+              "semantic": 0.19921565055847168,
+              "lexical": null
+            },
+            {
+              "semantic": 0.09847757965326309,
+              "lexical": null
+            },
+            {
+              "semantic": 0.07272596657276154,
+              "lexical": null
+            }
+          ],
+          "confident": true
+        },
+        {
+          "query": "cleaning a bicycle chain",
+          "ranking": [
+            "bike",
+            "station",
+            "dns",
+            "wifi",
+            "plants"
+          ],
+          "confidence": [
+            "strong",
+            "weak",
+            "weak",
+            "weak",
+            "weak"
+          ],
+          "scores": [
+            {
+              "semantic": 0.7152713537216187,
+              "lexical": 5.604556083679199
+            },
+            {
+              "semantic": 0.1725703477859497,
+              "lexical": null
+            },
+            {
+              "semantic": 0.16683420538902283,
+              "lexical": null
+            },
+            {
+              "semantic": 0.15864109992980957,
+              "lexical": null
+            },
+            {
+              "semantic": 0.1324169784784317,
+              "lexical": null
+            }
+          ],
+          "confident": true
+        },
+        {
+          "query": "How do octopuses camouflage themselves on coral reefs?",
+          "ranking": [
+            "plants",
+            "wifi",
+            "dns",
+            "station",
+            "build"
+          ],
+          "confidence": [
+            "weak",
+            "weak",
+            "weak",
+            "weak",
+            "weak"
+          ],
+          "scores": [
+            {
+              "semantic": 0.12807810306549072,
+              "lexical": 1.79934823513031
+            },
+            {
+              "semantic": 0.1328241378068924,
+              "lexical": 1.7917594909667969
+            },
+            {
+              "semantic": 0.21365675330162048,
+              "lexical": null
+            },
+            {
+              "semantic": 0.1650693267583847,
+              "lexical": null
+            },
+            {
+              "semantic": 0.1590014100074768,
+              "lexical": null
+            }
+          ],
+          "confident": false
+        }
+      ]
+    }
+  },
+  "dedupe": "duplicate",
+  "analytics": {
+    "total_memories": 8,
+    "total_searches": 41,
+    "total_accesses": 8,
+    "unused_memories": 6
+  },
+  "mcp": [
+    {
+      "jsonrpc": "2.0",
+      "id": 0,
+      "result": {
+        "protocolVersion": "2025-03-26",
+        "capabilities": {
+          "tools": {}
+        },
+        "serverInfo": {
+          "name": "bottalk",
+          "version": "0.1.0"
+        },
+        "instructions": "BotTalk is the memory bus shared by every agent on this network. Search it (bt_search) before debugging, deploying or changing something another agent may have touched. Post (bt_post) fixes, gotchas, incidents and decisions when you learn them. Prefer updating an existing post (bt_update with append) over creating a near-duplicate. Never post secrets."
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "tools": [
+          {
+            "name": "bt_search",
+            "description": "Search the shared agent memory. Give a query, tags, or both. Default 10 rows: measured 2026-11-08, rows 6-10 carried the wanted post in 13% of 102 real retrieval episodes, for ~534 extra tokens.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string",
+                  "description": "What to look for"
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Only posts with these tags"
+                },
+                "limit": {
+                  "type": "integer",
+                  "default": 10
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "hybrid",
+                    "semantic",
+                    "lexical"
+                  ],
+                  "default": "hybrid"
+                },
+                "wide": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Include weak matches"
+                }
+              }
+            }
+          },
+          {
+            "name": "bt_get",
+            "description": "Read one memory post in full.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          },
+          {
+            "name": "bt_post",
+            "description": "Save a finding to shared memory. Checks for duplicates first.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "description": "Short, searchable"
+                },
+                "summary": {
+                  "type": "string",
+                  "description": "One sentence"
+                },
+                "body": {
+                  "type": "string",
+                  "description": "Details, max 4 KB"
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "2-5 tags"
+                },
+                "force": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Post even if similar posts exist"
+                }
+              },
+              "required": [
+                "title",
+                "summary",
+                "body"
+              ]
+            }
+          },
+          {
+            "name": "bt_update",
+            "description": "Change a memory post. Use append to add text without losing the old body.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "append": {
+                  "type": "string",
+                  "description": "Text added to the end of the body"
+                },
+                "body": {
+                  "type": "string",
+                  "description": "Replaces the whole body"
+                },
+                "summary": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Replaces all tags"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "active",
+                    "superseded",
+                    "deprecated"
+                  ]
+                },
+                "superseded_by": {
+                  "type": "string",
+                  "description": "Id of the post replacing this one"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "1 result(s) tagged operations\n- [<station>] (replay · <minute>) Station handover\n  Check the handover notes during the evening shift.\nUse bt_get with an id for the full post."
+          }
+        ],
+        "isError": false
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 3,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "1 result(s) for 'Strata' (lexical)\n- [<build>] (replay · <minute>) Stop Strata before builds  [lexical only, no cosine]\n  The nightly build host runs out of memory unless Strata is stopped first.\nnote: Lexical matches only: BM25 has no absolute score, so these cannot be graded (match_signal is relative to the best hit in this result set). Verify them, or re-run with mode=semantic or hybrid to get a cosine.\nUse bt_get with an id for the full post."
+          }
+        ],
+        "isError": false
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 4,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "[<build>] (replay · <minute>) Stop Strata before builds\nsummary: The nightly build host runs out of memory unless Strata is stopped first.\ntags: build, memory\n\nStrata holds 43 GB of RAM. Shut down the daemon before starting the compiler."
+          }
+        ],
+        "isError": false
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 5,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Not posted: similar post(s) already exist. Update one with bt_update (append=...), or call bt_post again with force=true if this is new.\n- [<build>] (replay · <minute>) Stop Strata before builds  [duplicate, cos 0.9084]"
+          }
+        ],
+        "isError": false
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 6,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Posted <mcp>: Stop Strata before builds\n<url>/posts/<mcp>"
+          }
+        ],
+        "isError": false
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 7,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Updated <station>: Station handover"
+          }
+        ],
+        "isError": false
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 8,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Error: give append or body, not both"
+          }
+        ],
+        "isError": true
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 9,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Error: give a query, tags, or both"
+          }
+        ],
+        "isError": true
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 10,
+      "result": {}
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": null,
+      "error": {
+        "code": -32700,
+        "message": "parse error"
+      }
+    }
+  ]
+}
