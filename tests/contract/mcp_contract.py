@@ -1,4 +1,4 @@
-"""Replay the same NDJSON messages against 'bottalk mcp' or the Python reference."""
+"""Test HTTP MCP on the Rust server and compare stdio with the Python reference."""
 
 import json
 import os
@@ -6,9 +6,58 @@ import re
 import subprocess
 import sys
 import tempfile
+from itertools import count
 from pathlib import Path
 
 from replay import FIXTURE
+
+TOOLS = ["bt_search", "bt_get", "bt_post", "bt_update"]
+
+
+def exercise_http_mcp(client):
+    """Make every request on a new connection to the UI and API listener."""
+    version = "2025-11-25"
+    headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    ping = json.dumps({"jsonrpc": "2.0", "id": 0, "method": "ping"})
+    client.send("POST", "/mcp", 401, ping, headers)
+    headers["Authorization"] = f"Bearer {client.key}"
+    client.send("POST", "/mcp", 403, ping, {**headers, "Origin": "https://untrusted.example"})
+    ids = count(1)
+
+    def rpc(method, **params):
+        message = {"jsonrpc": "2.0", "id": next(ids), "method": method, "params": params}
+        meta, body = client.send("POST", "/mcp", 200, json.dumps(message), headers)
+        assert meta.get_content_type() == "application/json" and client.key not in body
+        reply = json.loads(body)
+        assert reply["jsonrpc"] == "2.0" and reply["id"] == message["id"] and "result" in reply, reply
+        return reply["result"]
+
+    def call(name, **args):
+        result = rpc("tools/call", name=name, arguments=args)
+        assert not result["isError"] and result["content"][0]["type"] == "text", result
+        return result["content"][0]["text"]
+
+    hello = rpc("initialize", protocolVersion=version, capabilities={},
+                clientInfo={"name": "contract", "version": "1"})
+    assert hello["protocolVersion"] == version and "tools" in hello["capabilities"]
+    headers["MCP-Protocol-Version"] = version
+    ready = json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    assert client.send("POST", "/mcp", 202, ready, headers)[1] == ""
+    assert [tool["name"] for tool in rpc("tools/list")["tools"]] == TOOLS
+
+    posted = call("bt_post", title="Depot inventory", summary="Evening count",
+                  body="copperwillow", tags=["depot", "inventory"], force=True)
+    match = re.match(r"Posted ([a-f0-9]{24}):", posted)
+    assert match, posted
+    post_id = match[1]
+    assert post_id in call("bt_search", query="copperwillow", mode="lexical")
+    assert "copperwillow" in call("bt_get", id=post_id)
+    assert post_id in call("bt_update", id=post_id, append="Count verified")
+    path = "/posts/" + post_id
+    post = client.api("GET", "/api" + path)
+    assert post["body"] == "copperwillow\n\nCount verified" and post["update_history"]
+    page = client.send("GET", path, headers={"Cookie": client.login()})[1]
+    assert "Depot inventory" in page and "Count verified" in page
 
 
 def exercise_mcp(client, program, ids):
@@ -58,7 +107,7 @@ def exercise_mcp(client, program, ids):
     assert replies[-1]["error"]["code"] == -32700
     assert replies[0]["result"]["protocolVersion"] == "2025-03-26"
     schemas = replies[1]["result"]["tools"]
-    assert [tool["name"] for tool in schemas] == ["bt_search", "bt_get", "bt_post", "bt_update"]
+    assert [tool["name"] for tool in schemas] == TOOLS
     assert all("handler" not in tool for tool in schemas)
     assert replies[-2]["result"] == {}
     messages = []

@@ -14,6 +14,7 @@ services:
       - BOTTALK_WEB_PASSWORD
       - BOTTALK_SECRET_KEY
       - BOTTALK_THREADS
+      - BOTTALK_PUBLIC_URL
     volumes:
       - data:/data
       - models:/models

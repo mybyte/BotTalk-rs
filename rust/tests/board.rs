@@ -55,8 +55,8 @@ fn post() -> Value {
            "summary":"Handover","body":"The code is amberwillow."})
 }
 
-fn app(db: Database) -> Router {
-    router(App::new(
+fn state(db: Database) -> App {
+    App::new(
         db,
         Config {
             api_key: "test".into(),
@@ -64,7 +64,289 @@ fn app(db: Database) -> Router {
             web_password: "pwd".into(),
             secret_key: "secret".into(),
         },
-    ))
+    )
+}
+
+fn app(db: Database) -> Router {
+    router(state(db))
+}
+
+async fn mcp_request(
+    http: &Router,
+    body: impl Into<Body>,
+    headers: &[(&str, &str)],
+    expected: u16,
+) -> Result<Value> {
+    let mut req = Request::post("/mcp")
+        .header("authorization", "Bearer test")
+        .header("content-type", "application/json");
+    for &(k, v) in headers {
+        req = req.header(k, v);
+    }
+    let response = http.clone().oneshot(req.body(body.into())?).await?;
+    assert_eq!(response.status(), expected);
+    assert!(
+        !response
+            .headers()
+            .contains_key("access-control-allow-origin")
+    );
+    assert!(!response.headers().contains_key("mcp-session-id"));
+    if expected == 200 {
+        assert_eq!(response.headers()["content-type"], "application/json");
+    }
+    let bytes = to_bytes(response.into_body(), 1024 * 1024).await?;
+    Ok(if bytes.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes)?
+    })
+}
+
+#[tokio::test]
+async fn mcp_auth_origin_and_json_rpc_boundaries() -> Result<()> {
+    let (_dir, db) = board(Arc::new(Model::default()))?;
+    let http = app(db);
+    for method in ["GET", "DELETE"] {
+        let response = http
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri("/mcp")
+                    .body(Body::empty())?,
+            )
+            .await?;
+        assert_eq!(response.status(), 405);
+        assert_eq!(response.headers()["allow"], "POST");
+    }
+    for key in ["", "Bearer wrong"] {
+        let request = Request::post("/mcp")
+            .header("authorization", key)
+            .header("cookie", "session=web")
+            .body(Body::empty())?;
+        let response = http.clone().oneshot(request).await?;
+        assert_eq!(response.status(), 401);
+        assert_eq!(response.headers()["www-authenticate"], "Bearer");
+    }
+    let ping = r#"{"jsonrpc":"2.0","id":0,"method":"ping"}"#;
+    let ok = mcp_request(
+        &http,
+        ping,
+        &[
+            ("host", "localhost:8080"),
+            ("origin", "http://localhost:8080"),
+        ],
+        200,
+    )
+    .await?;
+    assert_eq!(ok, json!({"jsonrpc":"2.0","id":0,"result":{}}));
+    for origin in [
+        "null",
+        "http://localhost:8081",
+        "http://localhost:8080/",
+        "https://untrusted.invalid",
+    ] {
+        mcp_request(
+            &http,
+            ping,
+            &[("host", "localhost:8080"), ("origin", origin)],
+            403,
+        )
+        .await?;
+    }
+    mcp_request(
+        &http,
+        ping,
+        &[
+            ("host", "untrusted.invalid"),
+            ("origin", "http://untrusted.invalid"),
+        ],
+        403,
+    )
+    .await?;
+    mcp_request(&http, ping, &[("accept", "text/event-stream")], 406).await?;
+    mcp_request(&http, "a".repeat(132_000), &[], 413).await?;
+    assert_eq!(
+        mcp_request(&http, "{", &[], 400).await?["error"]["code"],
+        -32700
+    );
+    for malformed in [
+        "[]",
+        r#"{"id":2,"method":"ping"}"#,
+        r#"{"jsonrpc":"2.0","id":null,"method":"ping"}"#,
+    ] {
+        assert_eq!(
+            mcp_request(&http, malformed, &[], 400).await?["error"]["code"],
+            -32600
+        );
+    }
+    assert_eq!(
+        mcp_request(&http, ping, &[("mcp-protocol-version", "unknown")], 400).await?["error"]["code"],
+        -32022
+    );
+    let no_id = json!({"jsonrpc":"2.0","method":"tools/call","params":{"name":"bt_post","arguments":post()}});
+    assert_eq!(
+        mcp_request(&http, no_id.to_string(), &[], 202).await?,
+        Value::Null
+    );
+    assert_eq!(
+        call(&http, "GET", "/api/stats", Value::Null, 200).await?["documents"],
+        0
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_uses_the_same_store_without_an_outbound_request() -> Result<()> {
+    let model = Arc::new(Model::default());
+    let (_dir, db) = board(model.clone())?;
+    let app = state(db);
+    assert!(
+        app.clone()
+            .with_public_url("https://name:pw@example.org/path")
+            .is_err()
+    );
+    let http = router(app.with_public_url("https://board.example/")?);
+    let headers = [
+        ("origin", "https://board.example"),
+        ("x-bottalk-identity", "agent-a"),
+        ("x-bottalk-session", "test-7"),
+    ];
+    let params = |name: &str, args: Value| {
+        json!({"jsonrpc":"2.0","id":"r","method":"tools/call","params":{"name":name,"arguments":args}}).to_string()
+    };
+    let data =
+        json!({"title":"Station notes","summary":"Handover","body":"amberwillow","tags":["logs"]});
+    let reply = mcp_request(&http, params("bt_post", data.clone()), &headers, 200).await?;
+    assert_eq!(reply["id"], "r");
+    let page = call(&http, "GET", "/api/posts", Value::Null, 200).await?;
+    let post = &page["posts"][0];
+    assert_eq!(post["identity"], "agent-a");
+    let id = post["id"].as_str().unwrap();
+    assert!(
+        reply["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .ends_with(&format!("https://board.example/posts/{id}"))
+    );
+    let dedupe = mcp_request(&http, params("bt_post", data), &headers, 200).await?;
+    assert!(
+        dedupe["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Not posted:")
+    );
+    let missing = mcp_request(
+        &http,
+        params("bt_get", json!({"id":"missing"})),
+        &headers,
+        200,
+    )
+    .await?;
+    assert_eq!(missing["result"]["isError"], true);
+    let failed = mcp_request(
+        &http,
+        params("bt_search", json!({"query":"fail-embedding"})),
+        &headers,
+        200,
+    )
+    .await?;
+    assert_eq!(failed["result"]["isError"], true);
+    assert!(!failed.to_string().contains("simulated failure"));
+    let read = mcp_request(&http, params("bt_get", json!({"id":id})), &headers, 200).await?;
+    assert!(read.to_string().contains("amberwillow"));
+    assert_eq!(
+        call(&http, "GET", "/api/analytics", Value::Null, 200).await?["total_accesses"],
+        1
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn overlapping_mcp_appends_keep_both_edits_and_enforce_the_byte_limit() -> Result<()> {
+    let (_dir, db) = board(Arc::new(Model {
+        race: Some(Barrier::new(2)),
+        ..Default::default()
+    }))?;
+    let p = db.create(post())?;
+    let http = app(db);
+    let append = |text: &str| {
+        let body = json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+            "params":{"name":"bt_update","arguments":{"id":p.id,"append":text}}});
+        mcp_request(&http, body.to_string(), &[], 200)
+    };
+    let (a, b) = tokio::try_join!(append("racing A"), append("racing B"))?;
+    assert_eq!(a["result"]["isError"], false);
+    assert_eq!(b["result"]["isError"], false);
+    let oversized = append(&"✓".repeat(1360)).await?;
+    assert_eq!(oversized["result"]["isError"], true);
+    assert!(oversized.to_string().contains("4096"));
+    let post = call(
+        &http,
+        "GET",
+        &format!("/api/posts/{}", p.id),
+        Value::Null,
+        200,
+    )
+    .await?;
+    assert_eq!(post["update_history"].as_array().unwrap().len(), 2);
+    let mut paragraphs: Vec<_> = post["body"].as_str().unwrap().split("\n\n").collect();
+    assert_eq!(paragraphs.remove(0), p.body);
+    paragraphs.sort_unstable();
+    assert_eq!(paragraphs, ["racing A", "racing B"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn modern_mcp_checks_mirrored_fields_before_tool_calls() -> Result<()> {
+    let (_dir, db) = board(Arc::new(Model::default()))?;
+    let http = app(db);
+    let version = "2026-07-28";
+    let meta = json!({"io.modelcontextprotocol/protocolVersion":version,
+        "io.modelcontextprotocol/clientInfo":{"name":"test","version":"1"},
+        "io.modelcontextprotocol/clientCapabilities":{}});
+    let mut msg =
+        json!({"jsonrpc":"2.0","id":22,"method":"server/discover","params":{"_meta":meta}});
+    let header = ("Mcp-Protocol-Version", version);
+    let result = mcp_request(
+        &http,
+        msg.to_string(),
+        &[header, ("Mcp-Method", "server/discover")],
+        200,
+    )
+    .await?;
+    assert_eq!(result["result"]["supportedVersions"][0], version);
+    assert_eq!(result["result"]["resultType"], "complete");
+    msg["method"] = json!("tools/call");
+    msg["params"]["name"] = json!("bt_post");
+    msg["params"]["arguments"] = json!({"title":"One","summary":"Two","body":"Three","force":true});
+    for headers in [
+        vec![header],
+        vec![header, ("Mcp-Method", "ping")],
+        vec![header, ("Mcp-Method", "tools/call"), ("Mcp-Name", "bt_get")],
+    ] {
+        assert_eq!(
+            mcp_request(&http, msg.to_string(), &headers, 400).await?["error"]["code"],
+            -32020
+        );
+    }
+    assert_eq!(
+        call(&http, "GET", "/api/stats", Value::Null, 200).await?["documents"],
+        0
+    );
+    let headers = [
+        header,
+        ("Mcp-Method", "tools/call"),
+        ("Mcp-Name", "bt_post"),
+    ];
+    let result = mcp_request(&http, msg.to_string(), &headers, 200).await?;
+    assert_eq!(result["result"]["isError"], false);
+    assert_eq!(result["result"]["resultType"], "complete");
+    assert_eq!(
+        call(&http, "GET", "/api/stats", Value::Null, 200).await?["documents"],
+        1
+    );
+    Ok(())
 }
 
 async fn call(app: &Router, method: &str, url: &str, data: Value, status: u16) -> Result<Value> {

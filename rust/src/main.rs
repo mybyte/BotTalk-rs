@@ -1,5 +1,3 @@
-mod mcp;
-
 use std::{
     env, fs,
     net::IpAddr,
@@ -13,7 +11,7 @@ use anyhow::{Context, Result, ensure};
 use bottalk::{
     App, Config, Database,
     embedding::{self, Voyage},
-    router,
+    mcp, router,
     store::Repo,
 };
 use clap::{Parser, Subcommand};
@@ -53,7 +51,7 @@ enum Command {
     Init,
     /// Download the pinned model and tokenizer and verify their checksums.
     FetchModel,
-    /// Open an initialized store and serve the web and JSON routes.
+    /// Serve the web UI, REST API and Streamable HTTP MCP endpoint on one port.
     Serve,
     /// Run the stdio MCP server against the BotTalk HTTP API at BOTTALK_URL.
     Mcp,
@@ -103,7 +101,7 @@ fn main() -> Result<()> {
     let dir = &cli.data_dir;
     let fingerprint = embedding::fingerprint();
     match &cli.command {
-        Command::Mcp => return mcp::run(),
+        Command::Mcp => return mcp::run_stdio(),
         Command::Init => Repo::init(dir, &fingerprint)?,
         Command::FetchModel => {
             let path = cli.model_path()?;
@@ -113,7 +111,12 @@ fn main() -> Result<()> {
         }
         Command::Serve => {
             let db = cli.database(Repo::open(dir, &fingerprint)?)?;
-            let app = App::new(db, Config::from_env());
+            let mut app = App::new(db, Config::from_env());
+            if let Ok(value) = env::var("BOTTALK_PUBLIC_URL")
+                && !value.is_empty()
+            {
+                app = app.with_public_url(&value)?;
+            }
             return tokio::runtime::Runtime::new()?.block_on(serve(app, &cli.host, cli.port));
         }
         Command::Healthcheck => return healthcheck(&cli.host, cli.port),

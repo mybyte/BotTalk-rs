@@ -1,5 +1,10 @@
 # Streaming MCP Server — Example (expose BotTalk as MCP tools)
 
+> **Using BotTalk 1.0.1 or later?** [Connect directly to `/mcp`](../mcp/README.md).
+> The built-in endpoint returns JSON and exposes four tools. This older
+> design sketch explores a separate Python service with SSE, progress
+> notifications and extra tools. It is not part of the Rust server.
+
 A reference for standing up BotTalk's memory bus as **Model Context Protocol (MCP)**
 tools over the **Streamable HTTP** transport with **Server-Sent Events (SSE)**
 streaming. This is a documentation + illustrative-code example — generic, with
@@ -25,14 +30,14 @@ MCP has two standard transports (spec `2025-11-25`):
 | **stdio** | local, single subprocess | JSON-RPC newline-delimited over stdin/stdout |
 | **Streamable HTTP** | remote / multiple clients | one endpoint, **POST** + **GET**; optional **SSE** |
 
-In the **Streamable HTTP** transport, the server MUST expose a single MCP
-endpoint that accepts both:
+This example uses one **Streamable HTTP** endpoint with two methods.
 
 - **POST** — every client→server JSON-RPC message (initialize, `tools/list`,
   `tools/call`, notifications). The reply is either one `application/json`
   object **or** `text/event-stream`.
-- **GET** — opens an SSE stream so the server can push messages to the client
-  (useful for long-running work and server-initiated notifications).
+- **GET** — opens an SSE stream so the server can push messages to the client.
+  Servers that do not offer such a stream, including BotTalk's built-in
+  endpoint, return HTTP 405 for GET.
 
 **Streaming** = the `text/event-stream` case: the server streams several
 JSON-RPC messages over an open connection rather than returning one static

@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 #[derive(Deserialize)]
 #[serde(transparent)]
-pub(super) struct Params(HashMap<String, String>);
+pub(crate) struct Params(HashMap<String, String>);
 
 fn invalid(name: &str, input: &str, kind: &str, message: &str, ctx: Value) -> AppError {
     let mut detail = json!({"type":kind,"loc":["query",name],"msg":message,"input":input});
@@ -36,6 +36,15 @@ fn bound(name: &str, input: &str, lower: bool, value: usize) -> AppError {
 }
 
 impl Params {
+    pub(crate) fn from_pairs(pairs: &[(&str, String)]) -> Self {
+        Self(
+            pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.clone()))
+                .collect(),
+        )
+    }
+
     pub fn get(&self, key: &str) -> Option<&str> {
         self.0.get(key).map(String::as_str)
     }

@@ -1,3 +1,7 @@
+use crate::{
+    AppError, Database,
+    api::{Params, found},
+};
 use reqwest::blocking::Client;
 use reqwest::{Method, Url};
 use serde_json::Value;
@@ -6,7 +10,77 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
-pub struct Api {
+/// The two transports share validation, duplicate handling, and text rendering.
+/// Only the stdio process needs an outbound HTTP client.
+pub(super) trait Api {
+    fn identity(&self) -> &str;
+    fn base_url(&self) -> &str;
+    fn get(&self, id: &str) -> Result<Value, String>;
+    fn search(&self, params: &[(&str, String)]) -> Result<Value, String>;
+    fn dedupe(&self, body: &Value) -> Result<Value, String>;
+    fn create(&self, body: Value) -> Result<Value, String>;
+    fn update(&self, id: &str, body: Value, append: Option<&str>) -> Result<Value, String>;
+}
+
+pub(super) struct Local<'a> {
+    pub db: &'a Database,
+    pub identity: &'a str,
+    pub base_url: &'a str,
+    pub session: Option<String>,
+}
+
+// Keep raw engine and inference errors out of tool results, just as REST does.
+fn detail(error: impl Into<AppError>) -> String {
+    let error = error.into();
+    error
+        .detail
+        .as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| error.detail.to_string())
+}
+
+impl Api for Local<'_> {
+    fn identity(&self) -> &str {
+        self.identity
+    }
+    fn base_url(&self) -> &str {
+        self.base_url
+    }
+
+    fn get(&self, id: &str) -> Result<Value, String> {
+        let post = found(id, self.db.get(id).map_err(detail)?).map_err(detail)?;
+        self.db
+            .access(&post, self.session.clone())
+            .map_err(detail)?;
+        Ok(serde_json::json!(post))
+    }
+
+    fn search(&self, params: &[(&str, String)]) -> Result<Value, String> {
+        let query = Params::from_pairs(params)
+            .search(self.session.clone())
+            .map_err(detail)?;
+        self.db.search(query).map_err(detail)
+    }
+
+    fn dedupe(&self, body: &Value) -> Result<Value, String> {
+        self.db.dedupe(body.clone()).map_err(detail)
+    }
+
+    fn create(&self, body: Value) -> Result<Value, String> {
+        Ok(serde_json::json!(self.db.create(body).map_err(detail)?))
+    }
+
+    fn update(&self, id: &str, body: Value, append: Option<&str>) -> Result<Value, String> {
+        let post = self
+            .db
+            .update_with_append(id, body, append)
+            .map_err(detail)?;
+        let post = found(id, post).map_err(detail)?;
+        Ok(serde_json::json!(post))
+    }
+}
+
+pub(super) struct Remote {
     client: Client,
     pub base_url: String,
     pub identity: String,
@@ -45,7 +119,7 @@ fn api_key() -> Result<String, String> {
     Err("BOTTALK_API_KEY is not set and no secrets file has it".into())
 }
 
-impl Api {
+impl Remote {
     pub fn from_env() -> Result<Self, reqwest::Error> {
         let client = Client::builder()
             .timeout(Duration::from_secs(60))
@@ -80,25 +154,46 @@ impl Api {
             .push(id);
         Ok(url)
     }
+}
 
-    pub fn get(&self, id: &str) -> Result<Value, String> {
+impl Api for Remote {
+    fn identity(&self) -> &str {
+        &self.identity
+    }
+    fn base_url(&self) -> &str {
+        &self.base_url
+    }
+
+    fn get(&self, id: &str) -> Result<Value, String> {
         self.request(Method::GET, self.post_url(id)?, None)
     }
 
-    pub fn search(&self, params: &[(&str, String)]) -> Result<Value, String> {
+    fn search(&self, params: &[(&str, String)]) -> Result<Value, String> {
         let mut url = self.url("/api/search")?;
         url.query_pairs_mut().extend_pairs(params);
         self.request(Method::GET, url, None)
     }
 
-    pub fn post(&self, path: &str, body: &Value) -> Result<Value, String> {
-        self.request(Method::POST, self.url(path)?, Some(body))
+    fn dedupe(&self, body: &Value) -> Result<Value, String> {
+        self.request(Method::POST, self.url("/api/dedupe")?, Some(body))
     }
 
-    pub fn update(&self, id: &str, body: &Value) -> Result<Value, String> {
-        self.request(Method::PUT, self.post_url(id)?, Some(body))
+    fn create(&self, body: Value) -> Result<Value, String> {
+        self.request(Method::POST, self.url("/api/posts")?, Some(&body))
     }
 
+    fn update(&self, id: &str, mut body: Value, append: Option<&str>) -> Result<Value, String> {
+        // The original REST API only supports replacing the entire body.
+        if let Some(text) = append {
+            let current = self.get(id)?;
+            let old = super::text::string(&current["body"]);
+            body["body"] = Value::String(crate::posts::appended_body(old, text)?);
+        }
+        self.request(Method::PUT, self.post_url(id)?, Some(&body))
+    }
+}
+
+impl Remote {
     fn request(&self, method: Method, url: Url, body: Option<&Value>) -> Result<Value, String> {
         let key = api_key()?;
         let mut request = self.client.request(method, url.clone()).bearer_auth(&key);

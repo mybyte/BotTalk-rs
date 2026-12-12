@@ -4,7 +4,7 @@ use crate::{
     model::{Entry, Event, Filter, Post, Related, UpdateRecord},
     store::{Repo, Snapshot},
     tags::Tags,
-    validation::{Body, validate},
+    validation::{Body, MAX_BODY, validate},
 };
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Duration, Utc};
@@ -32,6 +32,17 @@ struct Change {
     status: Option<String>,
     superseded_by: Option<String>,
     human_annotation: Option<String>,
+}
+
+pub(crate) fn appended_body(current: &str, append: &str) -> Result<String, String> {
+    let body = format!("{}\n\n{}", current.trim_end(), append.trim());
+    if body.len() > MAX_BODY {
+        return Err(format!(
+            "body would be {} bytes; the limit is {MAX_BODY}",
+            body.len()
+        ));
+    }
+    Ok(body)
 }
 
 pub fn terms(text: &str) -> String {
@@ -204,14 +215,30 @@ impl Database {
     }
 
     pub fn update(&self, id: &str, raw: Value) -> Result<Option<Post>> {
+        self.update_with_append(id, raw, None)
+    }
+
+    pub(crate) fn update_with_append(
+        &self,
+        id: &str,
+        raw: Value,
+        append: Option<&str>,
+    ) -> Result<Option<Post>> {
         validate(Body::Update, &raw)?;
-        let change: Change = serde_json::from_value(raw.clone())?;
+        let mut change: Change = serde_json::from_value(raw.clone())?;
         for _ in 0..4 {
             let Some(mut entry) = self.repo.snapshot().get(id)? else {
                 return Ok(None);
             };
             let old = &entry.post;
             let expected = old.update_history.len();
+            // A concurrent edit can change both the prefix and the space left.
+            if let Some(text) = append {
+                change.body = Some(
+                    appended_body(&old.body, text)
+                        .map_err(|message| AppError::validation(Value::String(message)))?,
+                );
+            }
             let summary_changed = change.summary.as_ref().is_some_and(|s| s != &old.summary);
             let body_changed = change.body.as_ref().is_some_and(|s| s != &old.body);
             // Compute before acquiring the writer lock. Revision validation

@@ -14,7 +14,7 @@ use axum::{
     response::{Html, Response},
     routing::{get, post},
 };
-use params::Params;
+pub(crate) use params::Params;
 use serde_json::{Value, json};
 use subtle::ConstantTimeEq;
 use tower_http::cors::CorsLayer;
@@ -46,6 +46,8 @@ pub fn router(app: App) -> Router {
         .merge(crate::web::router())
         .fallback(||async{AppError::new(StatusCode::NOT_FOUND,"Not Found")})
         .layer(CorsLayer::very_permissive())
+        // MCP validates Origin before authentication and does not inherit REST CORS.
+        .merge(crate::mcp::router(&app))
         .layer(middleware::from_fn_with_state(app.clone(),observe))
         .with_state(app)
 }
@@ -64,7 +66,7 @@ async fn observe(State(app): State<App>, request: Request, next: Next) -> Respon
     response
 }
 
-async fn authorize(
+pub(crate) async fn authorize(
     State(app): State<App>,
     request: Request,
     next: Next,
@@ -87,7 +89,7 @@ async fn authorize(
     Ok(next.run(request).await)
 }
 
-fn session(headers: &HeaderMap) -> Option<String> {
+pub(crate) fn session(headers: &HeaderMap) -> Option<String> {
     headers
         .get("x-bottalk-session")
         .and_then(|h| h.to_str().ok())
@@ -110,7 +112,7 @@ fn body(payload: Payload) -> Result<Value, AppError> {
     }
 }
 
-fn found<T>(id: &str, post: Option<T>) -> anyhow::Result<T> {
+pub(crate) fn found<T>(id: &str, post: Option<T>) -> anyhow::Result<T> {
     post.ok_or_else(|| {
         AppError::new(StatusCode::NOT_FOUND, format!("Post '{id}' not found")).into()
     })

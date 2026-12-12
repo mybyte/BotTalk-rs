@@ -1,6 +1,7 @@
 mod analytics;
 mod api;
 pub mod embedding;
+pub mod mcp;
 pub mod model;
 mod posts;
 mod search;
@@ -55,6 +56,7 @@ pub struct App {
     config: Arc<Config>,
     db: Arc<Database>,
     slots: Arc<Semaphore>,
+    public_url: Option<Arc<str>>,
 }
 
 impl App {
@@ -63,7 +65,24 @@ impl App {
             config: Arc::new(config),
             db: Arc::new(db),
             slots: Arc::new(Semaphore::new(12)),
+            public_url: None,
         }
+    }
+
+    /// Origin served by the reverse proxy. Never derive links from a request header.
+    pub fn with_public_url(mut self, value: &str) -> anyhow::Result<Self> {
+        let url = reqwest::Url::parse(value)?;
+        anyhow::ensure!(
+            matches!(url.scheme(), "http" | "https")
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.path() == "/"
+                && url.query().is_none()
+                && url.fragment().is_none(),
+            "BOTTALK_PUBLIC_URL must be an HTTP(S) origin without a path or credentials"
+        );
+        self.public_url = Some(url.origin().ascii_serialization().into());
+        Ok(self)
     }
 
     // Keep ownership of the permit inside the worker, even on a client disconnect.

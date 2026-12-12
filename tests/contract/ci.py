@@ -12,6 +12,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from mcp_contract import exercise_http_mcp
 from run import Client
 
 SUITE = Path(__file__).resolve().with_name("run.py")
@@ -74,6 +75,7 @@ def acceptance(server, model_dir, work):
         BOTTALK_WEB_PASSWORD=secrets.token_hex(24),
         BOTTALK_SECRET_KEY=secrets.token_hex(32),
         BOTTALK_HOST="127.0.0.1",
+        BOTTALK_URL="http://127.0.0.1:0",  # The HTTP MCP server must not call a configured stdio backend.
         BOTTALK_DATA_DIR=str(data),
         BOTTALK_MODEL_DIR=str(model_dir),
     )
@@ -100,6 +102,9 @@ def acceptance(server, model_dir, work):
             assert snapshot(client) == expected, f"{directory.name} lost posts, edits or events"
             search = client.api("GET", "/api/search", q="amberwillow", min_signal=0)
             assert any(row["post"]["title"] == "Station handover" for row in search["results"])
+            if directory == restored:
+                exercise_http_mcp(client)
+                print("Verified four HTTP MCP tools, REST and web UI on one port.")
     print("Verified recovery after restart and restore.")
 
 

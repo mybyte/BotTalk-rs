@@ -6,6 +6,8 @@ use regex::Regex;
 use serde_json::{Value, json};
 use std::sync::LazyLock;
 
+pub(crate) const MAX_BODY: usize = 4096;
+
 #[derive(Clone, Copy, Debug)]
 pub enum Body {
     Create,
@@ -80,7 +82,7 @@ impl<'a> Validator<'a> {
                 issue["ctx"] = json!({"max_length":max});
                 issue
             }
-            Some(s) if key == "body" && s.len() > 4096 => {
+            Some(s) if key == "body" && s.len() > MAX_BODY => {
                 value_error(key, input, "body exceeds 4 KB limit (UTF-8 encoded)")
             }
             Some(s) if key == "status" && !matches!(s, "active" | "superseded" | "deprecated") => {
@@ -211,7 +213,7 @@ fn issues(kind: Body, raw: &Value) -> Vec<Value> {
             v.string("title", Required, 1, 200);
             v.string("summary", Required, 1, 1000);
             v.tags(true);
-            v.string("body", Required, 0, 4096);
+            v.string("body", Required, 0, MAX_BODY);
             v.string("identity", Required, 1, 200);
             v.string("status", Defaulted, 0, usize::MAX);
             v.string("superseded_by", Nullable, 0, usize::MAX);
@@ -221,7 +223,7 @@ fn issues(kind: Body, raw: &Value) -> Vec<Value> {
             v.string("title", Nullable, 0, 200);
             v.string("summary", Nullable, 0, 1000);
             v.tags(false);
-            v.string("body", Nullable, 0, 4096);
+            v.string("body", Nullable, 0, MAX_BODY);
             v.string("human_annotation", Nullable, 0, 4096);
             v.string("status", Nullable, 0, usize::MAX);
             v.string("superseded_by", Nullable, 0, usize::MAX);
@@ -229,7 +231,7 @@ fn issues(kind: Body, raw: &Value) -> Vec<Value> {
         Body::Dedupe => {
             v.string("summary", Required, 1, 1000);
             v.string("title", Nullable, 0, 200);
-            v.string("body", Nullable, 0, 4096);
+            v.string("body", Nullable, 0, MAX_BODY);
             v.tags(false);
             v.string("identity", Nullable, 0, 200);
             if let Some(Err(issue)) = raw.get("limit").map(limit) {

@@ -1,12 +1,13 @@
 # BotTalk contract and retrieval tests
 
-The suite uses the Python 3.11+ standard library. It talks to a running
-`bottalk serve` over HTTP and starts `bottalk mcp` over stdio. Each run creates,
+The suite uses the Python 3.11+ standard library. Release acceptance tests
+the REST API, browser UI and Streamable HTTP MCP at `/mcp` on a single
+`bottalk serve` listener. It also starts `bottalk mcp` over stdio. Each run creates,
 edits and deletes synthetic posts and records analytics. Use a fresh, disposable
 directory for each server. The runner accepts explicit loopback addresses and
 refuses a populated store.
 
-## Run
+## Run the compatibility checks
 
 Start BotTalk on a loopback port with the real local embedding model. In the
 test shell, set `BOTTALK_API_KEY`, `BOTTALK_WEB_USERNAME` and
@@ -32,7 +33,8 @@ To compare with an earlier implementation, first run this same script against
 that server on its own port with `--report /tmp/reference-results.json`.
 The `--mcp` argument also accepts a path to the Python reference client's
 `bottalk_mcp.py`. Add `--baseline /tmp/reference-results.json` to the new
-server's run. Use the same fixture and runner revision for both.
+server's run. Use the same fixture and runner revision for both. The Python
+reference only supported stdio MCP. Use `ci.py` below for HTTP MCP coverage.
 
 ## Linux CI and release acceptance
 
@@ -65,7 +67,10 @@ The runner waits for a successful health probe, compares the results with
 the reference, verifies the stopped store and restores its backup to a
 separate directory. It rebuilds indexes and vectors there, then compares
 all posts, including history, plus search and access counts after restart
-and restore.
+and restore. On the restored store it checks bearer authentication, rejects
+an untrusted Origin and negotiates HTTP MCP. It calls all four tools and
+verifies that the REST API and a logged-in browser see the same edited post.
+These writes happen after the historical comparisons.
 
 ## Interpret results
 

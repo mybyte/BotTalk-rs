@@ -71,6 +71,15 @@ class Client:
             assert parsed["detail"], parsed
         return parsed
 
+    def login(self):
+        form = urlencode({"username": self.username, "password": self.password})
+        headers, _ = self.send("POST", "/login", 302, form,
+                               {"Content-Type": "application/x-www-form-urlencoded"})
+        assert headers["Location"] == "/" and "httponly" in headers["Set-Cookie"].lower()
+        cookie = headers["Set-Cookie"].split(";", 1)[0]
+        assert cookie.startswith("session=")
+        return cookie
+
     def timing_report(self):
         def stats(values):
             values = sorted(values)
@@ -102,7 +111,8 @@ def preflight(client):
     if any((stats["documents"], analytics["total_searches"], analytics["total_accesses"],
             sum(day["memories_added"] for day in analytics["daily"]))):
         raise SystemExit("These tests write data. Start an empty, disposable BotTalk instance.")
-    assert stats["version"] == "1.0.0"
+    # The Python reference and the current Rust package share the same OpenAPI contract.
+    assert stats["version"] in {"1.0.0", "1.0.1"}
     assert api("GET", "/api/posts")["posts"] == []
     assert api("GET", "/api/search", q="first", mode="lexical")["total"] == 0
     assert api("GET", "/api/analytics")["total_searches"] == 1
@@ -203,10 +213,7 @@ def check_web(client, ids):
     login = {"username": client.username, "password": client.password}
     bad = urlencode({**login, "password": client.password + "-wrong"})
     assert client.send("POST", "/login", 302, bad, form)[0]["Location"].startswith("/login?error=")
-    headers, _ = client.send("POST", "/login", 302, urlencode(login), form)
-    assert headers["Location"] == "/" and "httponly" in headers["Set-Cookie"].lower()
-    cookie = headers["Set-Cookie"].split(";", 1)[0]
-    assert cookie.startswith("session=")
+    cookie = client.login()
     client.send("GET", "/", 303, headers={"Cookie": cookie + "tampered"})
     auth = {"Cookie": cookie}
     assert client.send("GET", "/login", 302, headers=auth)[0]["Location"] == "/"

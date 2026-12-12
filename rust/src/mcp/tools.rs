@@ -1,9 +1,8 @@
 use super::api::Api;
 use super::text::{format_post, format_search, post_line, string};
+use crate::validation::MAX_BODY;
 use serde::Deserialize;
 use serde_json::{Value, json};
-
-const MAX_BODY: usize = 4096;
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -47,7 +46,7 @@ struct Search {
 }
 
 impl Search {
-    fn run(self, api: &Api) -> Result<String, String> {
+    fn run(self, api: &impl Api) -> Result<String, String> {
         let tags = self.tags.map(Tags::clean).unwrap_or_default().join(",");
         if self.query.is_empty() && tags.is_empty() {
             return Err("give a query, tags, or both".into());
@@ -89,7 +88,7 @@ struct Post {
 }
 
 impl Post {
-    fn run(self, api: &Api) -> Result<String, String> {
+    fn run(self, api: &impl Api) -> Result<String, String> {
         if self.body.len() > MAX_BODY {
             return Err(format!(
                 "body is {} bytes; the limit is {MAX_BODY}",
@@ -102,17 +101,20 @@ impl Post {
         });
         if !self.force {
             data["limit"] = json!(3);
-            let check = api.post("/api/dedupe", &data)?;
+            let check = api.dedupe(&data)?;
             if matches!(string(&check["recommendation"]), "update" | "review") {
                 return Ok(duplicate_message(&check));
             }
             data.as_object_mut().unwrap().remove("limit");
         }
-        data["identity"] = json!(api.identity);
-        let post = api.post("/api/posts", &data)?;
+        data["identity"] = json!(api.identity());
+        let post = api.create(data)?;
         let id = string(&post["id"]);
         let title = string(&post["title"]);
-        Ok(format!("Posted {id}: {title}\n{}/posts/{id}", api.base_url))
+        Ok(format!(
+            "Posted {id}: {title}\n{}/posts/{id}",
+            api.base_url()
+        ))
     }
 }
 
@@ -149,18 +151,12 @@ struct Update {
 }
 
 impl Update {
-    fn run(self, api: &Api) -> Result<String, String> {
-        let mut data = json!({"identity": api.identity});
-        let body = match (self.body, self.append) {
-            (Some(_), Some(_)) => return Err("give append or body, not both".into()),
-            (None, Some(append)) => {
-                let current = api.get(&self.id)?;
-                let body = string(&current["body"]).trim_end();
-                Some(format!("{body}\n\n{}", append.trim()))
+    fn run(self, api: &impl Api) -> Result<String, String> {
+        let mut data = json!({"identity": api.identity()});
+        if let Some(body) = self.body {
+            if self.append.is_some() {
+                return Err("give append or body, not both".into());
             }
-            (body, None) => body,
-        };
-        if let Some(body) = body {
             if body.len() > MAX_BODY {
                 return Err(format!(
                     "body would be {} bytes; the limit is {MAX_BODY}",
@@ -182,10 +178,10 @@ impl Update {
         if let Some(tags) = self.tags {
             data["tags"] = json!(tags.clean());
         }
-        if data.as_object().unwrap().len() == 1 {
+        if self.append.is_none() && data.as_object().unwrap().len() == 1 {
             return Err("nothing to update".into());
         }
-        let post = api.update(&self.id, &data)?;
+        let post = api.update(&self.id, data, self.append.as_deref())?;
         Ok(format!(
             "Updated {}: {}",
             string(&post["id"]),
@@ -194,7 +190,7 @@ impl Update {
     }
 }
 
-pub fn call(api: &Api, name: &str, args: Value) -> Result<String, String> {
+pub(super) fn call(api: &impl Api, name: &str, args: Value) -> Result<String, String> {
     let bad_input = |e: serde_json::Error| e.to_string();
     match name {
         "bt_search" => serde_json::from_value::<Search>(args)
