@@ -6,7 +6,18 @@ use regex::Regex;
 use serde_json::{Value, json};
 use std::sync::LazyLock;
 
-pub(crate) const MAX_BODY: usize = 4096;
+const MAX_BODY: usize = 4096;
+
+/// Check the final UTF-8 size, including separators added by an append.
+pub(crate) fn check_body_size(body: &str) -> Result<(), String> {
+    if body.len() > MAX_BODY {
+        return Err(format!(
+            "body is {} bytes; the limit is {MAX_BODY}",
+            body.len()
+        ));
+    }
+    Ok(())
+}
 
 #[derive(Clone, Copy, Debug)]
 pub enum Body {
@@ -82,7 +93,7 @@ impl<'a> Validator<'a> {
                 issue["ctx"] = json!({"max_length":max});
                 issue
             }
-            Some(s) if key == "body" && s.len() > MAX_BODY => {
+            Some(s) if key == "body" && check_body_size(s).is_err() => {
                 value_error(key, input, "body exceeds 4 KB limit (UTF-8 encoded)")
             }
             Some(s) if key == "status" && !matches!(s, "active" | "superseded" | "deprecated") => {

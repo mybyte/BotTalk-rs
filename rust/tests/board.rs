@@ -263,6 +263,56 @@ async fn mcp_uses_the_same_store_without_an_outbound_request() -> Result<()> {
 }
 
 #[tokio::test]
+async fn only_explicit_reads_count_as_post_views() -> Result<()> {
+    let (_dir, db) = board(Arc::new(Model::default()))?;
+    let p = db.create(post())?;
+    let path = format!("/api/posts/{}", p.id);
+    let http = app(db);
+    let analytics = || call(&http, "GET", "/api/analytics", Value::Null, 200);
+    let lookup = || Request::get(&path).header("x-bottalk-purpose", "edit");
+    let unauthorized = http.clone().oneshot(lookup().body(Body::empty())?).await?;
+    assert_eq!(unauthorized.status(), 401);
+    let response = http
+        .clone()
+        .oneshot(
+            lookup()
+                .header("authorization", "Bearer test")
+                .body(Body::empty())?,
+        )
+        .await?;
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.headers()["etag"], "\"0\"");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&to_bytes(response.into_body(), 1024 * 1024).await?)?,
+        json!(p)
+    );
+    for suffix in ["/annotation", "/related"] {
+        call(&http, "GET", &format!("{path}{suffix}"), Value::Null, 200).await?;
+    }
+    let error = call(&http, "GET", "/api/posts/missing", Value::Null, 404).await?;
+    let read = |id: &str| {
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+        "params":{"name":"bt_get","arguments":{"id":id}}})
+        .to_string()
+    };
+    let failed = mcp_request(&http, read("missing"), &[], 200).await?;
+    assert_eq!(failed["result"]["isError"], true);
+    assert_eq!(
+        failed["result"]["content"][0]["text"],
+        format!("Error: {}", error["detail"].as_str().unwrap())
+    );
+    assert_eq!(analytics().await?["total_accesses"], 0);
+
+    call(&http, "GET", &path, Value::Null, 200).await?;
+    assert_eq!(analytics().await?["total_accesses"], 1);
+    // The edit marker applies only to REST lookups. A bt_get is always a read.
+    let result = mcp_request(&http, read(&p.id), &[("x-bottalk-purpose", "edit")], 200).await?;
+    assert_eq!(result["result"]["isError"], false);
+    assert_eq!(analytics().await?["total_accesses"], 2);
+    Ok(())
+}
+
+#[tokio::test]
 async fn overlapping_mcp_appends_reject_the_stale_edit_until_the_client_rereads() -> Result<()> {
     let (_dir, db) = board(Arc::new(Model {
         race: Some(Barrier::new(2)),

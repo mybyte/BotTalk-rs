@@ -19,6 +19,12 @@ pub struct Post {
     pub human_annotation: Option<String>,
 }
 
+impl Post {
+    pub(crate) fn revision(&self) -> usize {
+        self.update_history.len()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UpdateRecord {
     pub identity: String,

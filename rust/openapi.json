@@ -244,6 +244,13 @@
             }
           },
           {
+            "name": "X-BotTalk-Purpose",
+            "in": "header",
+            "required": false,
+            "description": "Set to edit when fetching the body and ETag to prepare a conditional write. This lookup does not count as a post view.",
+            "schema": { "type": "string", "enum": ["edit"] }
+          },
+          {
             "name": "x-bottalk-session",
             "in": "header",
             "required": false,

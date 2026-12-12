@@ -4,6 +4,7 @@ mod params;
 use crate::{
     App, AppError,
     model::{Post, Related},
+    posts::PostRead,
     validation::{self, Body},
 };
 use axum::{
@@ -112,10 +113,8 @@ fn body(payload: Payload) -> Result<Value, AppError> {
     }
 }
 
-pub(crate) fn found<T>(id: &str, post: Option<T>) -> anyhow::Result<T> {
-    post.ok_or_else(|| {
-        AppError::new(StatusCode::NOT_FOUND, format!("Post '{id}' not found")).into()
-    })
+fn found<T>(id: &str, post: Option<T>) -> anyhow::Result<T> {
+    post.ok_or_else(|| AppError::post_missing(id).into())
 }
 
 async fn health(State(app): State<App>) -> Reply {
@@ -139,7 +138,10 @@ async fn list(State(app): State<App>, Query(params): Query<Params>) -> Reply {
     ))
 }
 
-fn revision_etag(revision: usize) -> String {
+pub(crate) const POST_PURPOSE: &str = "x-bottalk-purpose";
+pub(crate) const EDIT_LOOKUP: &str = "edit";
+
+pub(crate) fn revision_etag(revision: usize) -> String {
     format!("\"{revision}\"")
 }
 
@@ -172,15 +174,17 @@ async fn detail(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<impl IntoResponse, AppError> {
-    let session = session(&headers);
-    let post = app
-        .run(move |db| {
-            let p = found(&id, db.get(&id)?)?;
-            db.access(&p, session)?;
-            Ok(p)
-        })
-        .await?;
-    let etag = revision_etag(post.update_history.len());
+    let mut purposes = headers.get_all(POST_PURPOSE).iter();
+    let purpose = if purposes.next().is_some_and(|v| v == EDIT_LOOKUP) && purposes.next().is_none()
+    {
+        PostRead::Lookup
+    } else {
+        PostRead::View {
+            session: session(&headers),
+        }
+    };
+    let post = app.run(move |db| db.read_post(&id, purpose)).await?;
+    let etag = revision_etag(post.revision());
     Ok(([(header::ETAG, etag)], Json(post)))
 }
 
@@ -200,7 +204,7 @@ async fn update(
 ) -> Reply<Post> {
     let expected = if_match(&headers)?;
     let raw = body(payload)?;
-    app.run(move |db| found(&id, db.update_if_revision(&id, raw, expected)?))
+    app.run(move |db| db.edit_post(&id, raw, expected, None))
         .await
         .map(Json)
 }
@@ -215,7 +219,7 @@ async fn related(State(app): State<App>, Path(id): Path<String>) -> Reply<Relate
 }
 async fn annotation(State(app): State<App>, Path(id): Path<String>) -> Reply {
     app.run(move |db| {
-        let p = found(&id, db.get(&id)?)?;
+        let p = db.read_post(&id, PostRead::Lookup)?;
         Ok(json!({"post_id":id,"human_annotation":p.human_annotation}))
     })
     .await
@@ -225,8 +229,8 @@ async fn annotate(State(app): State<App>, Path(id): Path<String>, payload: Paylo
     let raw = body(payload)?;
     app.run(move |db| {
         validation::validate(Body::Annotation, &raw)?;
-        let edit = json!({"identity":"human","human_annotation":raw["annotation"]});
-        found(&id, db.update(&id, edit)?)
+        let edit = json!({"human_annotation":raw["annotation"]});
+        found(&id, db.human_edit(&id, edit)?)
     })
     .await
     .map(Json)

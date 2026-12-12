@@ -34,6 +34,20 @@ def revision(message):
     return int(match[1])
 
 
+def accesses(client):
+    return client.api("GET", "/api/analytics")["total_accesses"]
+
+
+def tool_text(result, error=False):
+    assert result["isError"] is error, result
+    assert len(result["content"]) == 1 and result["content"][0]["type"] == "text"
+    return result["content"][0]["text"]
+
+
+def check_stale(message):
+    assert all(word in message.lower() for word in ("stale", "bt_get", "expected_revision")), message
+
+
 def stdio_matches(actual, baseline):
     """Keep the original report intact and adapt only the Python-era wire differences."""
     if actual == baseline:
@@ -76,8 +90,7 @@ def exercise_http_mcp(client):
 
     def call(name, *, error=False, **args):
         result = rpc("tools/call", name=name, arguments=args)
-        assert result["isError"] is error and result["content"][0]["type"] == "text", result
-        return result["content"][0]["text"]
+        return tool_text(result, error)
 
     hello = rpc("initialize", protocolVersion=version, capabilities={},
                 clientInfo={"name": "contract", "version": "1"})
@@ -93,9 +106,11 @@ def exercise_http_mcp(client):
     assert match, posted
     post_id = match[1]
     assert post_id in call("bt_search", query="copperwillow", mode="lexical")
+    before = accesses(client)
     original = call("bt_get", id=post_id)
     first = revision(original)
     assert first == 0 and "copperwillow" in original
+    assert accesses(client) == before + 1
 
     # A different writer saves a change between the model's read and its write.
     path = "/posts/" + post_id
@@ -108,14 +123,18 @@ def exercise_http_mcp(client):
     for invalid in (-1, 1.5, "1", True):
         call("bt_update", id=post_id, expected_revision=invalid, title="Bad revision", error=True)
     for edit in ({"body": "Stale overwrite"}, {"append": "Stale append"}):
-        stale = call("bt_update", id=post_id, expected_revision=first, error=True, **edit)
-        assert all(word in stale.lower() for word in ("stale", "bt_get", "expected_revision")), stale
+        check_stale(call("bt_update", id=post_id, expected_revision=first, error=True, **edit))
+    assert accesses(client) == before + 1
     assert client.api("GET", "/api" + path) == saved
 
+    before = accesses(client)
     latest = call("bt_get", id=post_id)
     current = revision(latest)
     assert current == 1 and saved["body"] in latest
+    assert accesses(client) == before + 1
     assert post_id in call("bt_update", id=post_id, expected_revision=current, append="Count verified")
+    check_stale(call("bt_update", id=post_id, expected_revision=current, append="Stale append", error=True))
+    assert accesses(client) == before + 1
     post = client.api("GET", "/api" + path)
     assert post["body"] == saved["body"] + "\n\nCount verified"
     assert len(post["update_history"]) == 2 and post["update_history"][-1]["prior"]["body"] == saved["body"]
@@ -125,34 +144,8 @@ def exercise_http_mcp(client):
     assert all(text not in page for text in ("Stale overwrite", "Stale append", "Unconditional overwrite"))
 
 
-def exercise_mcp(client, program, ids):
-    python_reference = program.suffix.lower() == ".py"
-    if python_reference:
-        command = [sys.executable, str(program)]
-    else:
-        command = [str(program), "mcp"]
-
-    def call(name, **args):
-        return {"method": "tools/call", "params": {"name": name, "arguments": args}}
-
-    candidate = FIXTURE["posts"]["build"]
-    # The fixture station has no edits. Preserve the reference's exact access count.
-    station = {"id": ids["station"]}
-    if not python_reference:
-        station["expected_revision"] = 0
-    requests = [
-        {"method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
-        {"method": "tools/list"},
-        call("bt_search", tags="operations, "),
-        call("bt_search", query="Strata", mode="lexical", tags=["build"]),
-        call("bt_get", id=ids["build"]),
-        call("bt_post", **candidate),
-        call("bt_post", **candidate, force=True),
-        call("bt_update", **station, append="  signed off  "),
-        call("bt_update", **station, append="both", body="bad"),
-        call("bt_search"),
-        {"method": "ping"},
-    ]
+def run_stdio(client, command, requests):
+    requests = [{"method": "initialize", "params": {"protocolVersion": "2025-03-26"}}, *requests]
     frames = [json.dumps({"jsonrpc": "2.0", "id": i, **request})
               for i, request in enumerate(requests)]
     frames.insert(1, '{"jsonrpc":"2.0","method":"notifications/initialized"}')
@@ -176,16 +169,45 @@ def exercise_mcp(client, program, ids):
     assert [reply["id"] for reply in replies] == [*range(len(requests)), None]
     assert replies[-1]["error"]["code"] == -32700
     assert replies[0]["result"]["protocolVersion"] == "2025-03-26"
+    return replies
+
+
+def exercise_mcp(client, program, ids):
+    python_reference = program.suffix.lower() == ".py"
+    command = [sys.executable, str(program)] if python_reference else [str(program), "mcp"]
+
+    def call(name, **args):
+        return {"method": "tools/call", "params": {"name": name, "arguments": args}}
+
+    candidate = FIXTURE["posts"]["build"]
+    station = {"id": ids["station"]}
+    if not python_reference:
+        # Keep the new probes separate from the reference transcript.
+        before = accesses(client)
+        read = run_stdio(client, command, [call("bt_get", **station)])
+        original = tool_text(read[1]["result"])
+        assert FIXTURE["posts"]["station"]["body"] in original
+        station["expected_revision"] = revision(original)
+        assert station["expected_revision"] == 0
+        assert accesses(client) == before + 1
+
+    replies = run_stdio(client, command, [
+        {"method": "tools/list"},
+        call("bt_search", tags="operations, "),
+        call("bt_search", query="Strata", mode="lexical", tags=["build"]),
+        call("bt_get", id=ids["build"]),
+        call("bt_post", **candidate),
+        call("bt_post", **candidate, force=True),
+        call("bt_update", **station, append="  signed off  "),
+        call("bt_update", **station, append="both", body="bad"),
+        call("bt_search"),
+        {"method": "ping"},
+    ])
     schemas = replies[1]["result"]["tools"]
     assert [tool["name"] for tool in schemas] == TOOLS
     assert all("handler" not in tool for tool in schemas)
     assert replies[-2]["result"] == {}
-    messages = []
-    for index in range(2, 10):
-        tool = replies[index]["result"]
-        assert tool["isError"] == (index in (8, 9)), tool
-        assert len(tool["content"]) == 1 and tool["content"][0]["type"] == "text"
-        messages.append(tool["content"][0]["text"])
+    messages = [tool_text(replies[i]["result"], error=i in (8, 9)) for i in range(2, 10)]
     assert "Station handover" in messages[0] and "bt_get" in messages[0]
     assert "lexical only, no cosine" in messages[1]
     assert candidate["body"] in messages[2]
@@ -195,13 +217,19 @@ def exercise_mcp(client, program, ids):
     assert messages[3].startswith("Not posted:") and candidate["title"] in messages[3]
     assert messages[4].startswith("Posted ") and messages[5].startswith("Updated ")
     assert "not both" in messages[6] and "query, tags" in messages[7]
+    if not python_reference:
+        # Only the station and build bt_get calls count, including after a stale retry.
+        assert accesses(client) == before + 2
+        stale = run_stdio(client, command, [call("bt_update", **station, append="Stale append")])
+        check_stale(tool_text(stale[1]["result"], error=True))
+        assert accesses(client) == before + 2
     added = client.api("GET", "/api/posts", identity="contract")
     assert added["total"] == 1
     created = added["posts"][0]["id"]
     assert created in messages[4]
     after = client.api("GET", "/api/posts/" + ids["station"])
     assert after["body"] == FIXTURE["posts"]["station"]["body"] + "\n\nsigned off"
-    assert after["update_history"][-1]["identity"] == "contract"
+    assert len(after["update_history"]) == 1 and after["update_history"][0]["identity"] == "contract"
 
     # Preserve the whole transcript for comparison, replacing only run-specific values.
     serialized = json.dumps(replies).replace(client.url, "<url>")

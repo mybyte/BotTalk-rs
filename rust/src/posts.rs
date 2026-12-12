@@ -4,7 +4,7 @@ use crate::{
     model::{Entry, Event, Filter, Post, Related, UpdateRecord},
     store::{Repo, Snapshot},
     tags::Tags,
-    validation::{Body, MAX_BODY, validate},
+    validation::{Body, check_body_size, validate},
 };
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Duration, Utc};
@@ -22,6 +22,12 @@ pub struct Database {
     id: fn() -> String,
 }
 
+/// Only a user-facing read contributes to access and conversion analytics.
+pub(crate) enum PostRead {
+    View { session: Option<String> },
+    Lookup,
+}
+
 #[derive(Deserialize)]
 struct Change {
     identity: String,
@@ -36,12 +42,7 @@ struct Change {
 
 pub(crate) fn appended_body(current: &str, append: &str) -> Result<String, String> {
     let body = format!("{}\n\n{}", current.trim_end(), append.trim());
-    if body.len() > MAX_BODY {
-        return Err(format!(
-            "body would be {} bytes; the limit is {MAX_BODY}",
-            body.len()
-        ));
-    }
+    check_body_size(&body)?;
     Ok(body)
 }
 
@@ -190,6 +191,14 @@ impl Database {
         Ok(self.repo.snapshot().get(id)?.map(|e| e.post))
     }
 
+    pub(crate) fn read_post(&self, id: &str, purpose: PostRead) -> Result<Post> {
+        let post = self.get(id)?.ok_or_else(|| AppError::post_missing(id))?;
+        if let PostRead::View { session } = purpose {
+            self.access(&post, session)?;
+        }
+        Ok(post)
+    }
+
     pub fn access(&self, post: &Post, session: Option<String>) -> Result<()> {
         self.repo
             .record(&self.event("memory_access", Some(post), session))
@@ -214,20 +223,37 @@ impl Database {
         }))
     }
 
-    pub fn update(&self, id: &str, raw: Value) -> Result<Option<Post>> {
-        self.update_if_revision(id, raw, None)
+    /// Keep the browser's post and links on one snapshot. The REST related
+    /// endpoint is a lookup and does not itself count as a post view.
+    pub(crate) fn view_related(&self, id: &str) -> Result<Option<Related>> {
+        let links = self.related(id)?;
+        if let Some(related) = &links {
+            self.access(&related.post, None)?;
+        }
+        Ok(links)
     }
 
-    pub(crate) fn update_if_revision(
+    pub(crate) fn human_edit(&self, id: &str, mut patch: Value) -> Result<Option<Post>> {
+        patch["identity"] = json!("human");
+        self.update(id, patch)
+    }
+
+    pub fn update(&self, id: &str, raw: Value) -> Result<Option<Post>> {
+        self.apply_edit(id, raw, None, None)
+    }
+
+    pub(crate) fn edit_post(
         &self,
         id: &str,
         raw: Value,
         expected_revision: Option<usize>,
-    ) -> Result<Option<Post>> {
-        self.update_with_append(id, raw, expected_revision, None)
+        append: Option<&str>,
+    ) -> Result<Post> {
+        self.apply_edit(id, raw, expected_revision, append)?
+            .ok_or_else(|| AppError::post_missing(id).into())
     }
 
-    pub(crate) fn update_with_append(
+    fn apply_edit(
         &self,
         id: &str,
         raw: Value,
@@ -236,23 +262,17 @@ impl Database {
     ) -> Result<Option<Post>> {
         validate(Body::Update, &raw)?;
         let mut change: Change = serde_json::from_value(raw.clone())?;
-        let stale = || {
-            AppError::new(
-                axum::http::StatusCode::PRECONDITION_FAILED,
-                "Stale post revision. Nothing was saved. Read the post again before editing.",
-            )
-        };
         for _ in 0..4 {
             let Some(mut entry) = self.repo.snapshot().get(id)? else {
                 if expected_revision.is_some() {
-                    return Err(stale().into());
+                    return Err(AppError::stale_revision().into());
                 }
                 return Ok(None);
             };
             let old = &entry.post;
-            let expected = old.update_history.len();
+            let expected = old.revision();
             if expected_revision.is_some_and(|rev| rev != expected) {
-                return Err(stale().into());
+                return Err(AppError::stale_revision().into());
             }
             if let Some(text) = append {
                 change.body = Some(
@@ -303,11 +323,9 @@ impl Database {
             if fields.is_empty() {
                 // A no-op skips put, so check the precondition under the writer lock.
                 if expected_revision.is_some()
-                    && self
-                        .get(id)?
-                        .is_none_or(|p| p.update_history.len() != expected)
+                    && self.get(id)?.is_none_or(|p| p.revision() != expected)
                 {
-                    return Err(stale().into());
+                    return Err(AppError::stale_revision().into());
                 }
                 return Ok(Some(entry.post));
             }
@@ -327,7 +345,7 @@ impl Database {
             }
             // A conditional edit is only valid for the version its author saw.
             if expected_revision.is_some() {
-                return Err(stale().into());
+                return Err(AppError::stale_revision().into());
             }
             tracing::warn!("Edit conflict, re-reading the current revision");
         }

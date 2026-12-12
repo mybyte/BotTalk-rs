@@ -100,7 +100,7 @@ fn post_document(entry: &Entry) -> Result<Document> {
         "status": &p.status, "superseded_by": p.superseded_by.as_deref(),
         "human_annotation": p.human_annotation.as_deref(),
         "created_at": timestamp(p.created_at), "updated_at": p.updated_at.map(timestamp),
-        "modified_at": timestamp(p.modified_at), "revision": i64::try_from(p.update_history.len())?,
+        "modified_at": timestamp(p.modified_at), "revision": i64::try_from(p.revision())?,
         "search_text": &entry.search_text,
         "summary_embedding": vector(&entry.summary_embedding)?,
         "search_embedding": vector(&entry.search_embedding)?,
@@ -124,7 +124,7 @@ fn history_id(id: &str, seq: usize) -> String {
 }
 
 fn history_document(post: &Post) -> Result<Document> {
-    let seq = post.update_history.len();
+    let seq = post.revision();
     let record = post.update_history.last().context("missing edit record")?;
     let mut row = bson::serialize_to_document(record)?;
     row.insert("_id", history_id(&post.id, seq));
@@ -153,7 +153,7 @@ impl Repo {
         let id = post.id.as_str();
         let next = expected_revision.map_or(0, |revision| revision.saturating_add(1));
         ensure!(
-            post.update_history.len() == next,
+            post.revision() == next,
             "invalid history length for post {id}"
         );
         ensure!(
@@ -235,7 +235,7 @@ impl Repo {
             .context("missing post during re-embedding")?
             .to_document()?;
         ensure!(
-            row.get_i64("revision")? == i64::try_from(entry.post.update_history.len())?,
+            row.get_i64("revision")? == i64::try_from(entry.post.revision())?,
             "post changed during re-embedding"
         );
         row.insert("summary_embedding", vector(&entry.summary_embedding)?);

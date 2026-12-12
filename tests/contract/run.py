@@ -112,7 +112,7 @@ def preflight(client):
             sum(day["memories_added"] for day in analytics["daily"]))):
         raise SystemExit("These tests write data. Start an empty, disposable BotTalk instance.")
     # The Python reference and the current Rust package share the same OpenAPI contract.
-    assert stats["version"] in {"1.0.0", "1.0.1"}
+    assert stats["version"] in {"1.0.0", "1.0.1", "1.0.2"}
     assert api("GET", "/api/posts")["posts"] == []
     assert api("GET", "/api/search", q="first", mode="lexical")["total"] == 0
     assert api("GET", "/api/analytics")["total_searches"] == 1

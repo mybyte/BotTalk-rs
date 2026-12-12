@@ -79,6 +79,11 @@ pass `expected_revision`. The test verifies that the saved post and history
 are unchanged. It then rereads the post, retries with the current revision
 and checks that REST and the browser show both writers’ changes.
 
+On both Rust MCP transports, an explicit `bt_get` must add one access.
+The tests check that a successful append and a second attempt using the
+same, now stale revision leave the access count unchanged. Each post's
+history must contain only the accepted edits.
+
 ## Interpret results
 
 - The HTTP checks cover 15 JSON operations and ten browser operations. They
@@ -89,9 +94,11 @@ and checks that REST and the browser show both writers’ changes.
   required nonnegative integer `bt_update.expected_revision`. The runner
   checks both before comparing with the frozen Python transcript. For that
   comparison only, it removes the revision line and schema property and
-  restores the two earlier tool descriptions. The station fixture starts
-  at revision zero, so the append can use that value without adding a read
-  to the reference analytics counts.
+  restores the two earlier tool descriptions. The Rust client reads the
+  station with `bt_get` before the append to get its revision. This explicit
+  read replaces the access that the Python adapter recorded while preparing
+  the edit. The read and stale retry run separately so the full historical
+  transcript and usage totals remain comparable.
 - [The replay set](replay.json) contains eight documents, eight answerable
   queries and one unrelated query. Queries request at most five hits with
   the confidence floor disabled. The [scorer](replay.py) averages per-query

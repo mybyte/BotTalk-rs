@@ -1,6 +1,7 @@
 use crate::{
     AppError, Database,
-    api::{Params, found},
+    api::{EDIT_LOOKUP, POST_PURPOSE, Params, revision_etag},
+    posts::PostRead,
 };
 use reqwest::blocking::Client;
 use reqwest::{Method, StatusCode, Url, header};
@@ -60,10 +61,10 @@ impl Api for Local<'_> {
     }
 
     fn get(&self, id: &str) -> Result<Value, String> {
-        let post = found(id, self.db.get(id).map_err(detail)?).map_err(detail)?;
-        self.db
-            .access(&post, self.session.clone())
-            .map_err(detail)?;
+        let purpose = PostRead::View {
+            session: self.session.clone(),
+        };
+        let post = self.db.read_post(id, purpose).map_err(detail)?;
         Ok(serde_json::json!(post))
     }
 
@@ -91,7 +92,7 @@ impl Api for Local<'_> {
     ) -> Result<Value, String> {
         let post = self
             .db
-            .update_with_append(id, body, Some(revision), append)
+            .edit_post(id, body, Some(revision), append)
             .map_err(|error| {
                 let error = AppError::from(error);
                 if error.status == StatusCode::PRECONDITION_FAILED {
@@ -100,7 +101,6 @@ impl Api for Local<'_> {
                     detail(error)
                 }
             })?;
-        let post = found(id, post).map_err(detail)?;
         Ok(serde_json::json!(post))
     }
 }
@@ -241,10 +241,12 @@ impl Remote {
         let key = api_key()?;
         let check_tag = method == Method::GET;
         let mut request = self.client.request(method, url.clone()).bearer_auth(&key);
-        if let Some(rev) = revision
-            && !check_tag
-        {
-            request = request.header(header::IF_MATCH, format!("\"{rev}\""));
+        if let Some(rev) = revision {
+            request = if check_tag {
+                request.header(POST_PURPOSE, EDIT_LOOKUP)
+            } else {
+                request.header(header::IF_MATCH, revision_etag(rev))
+            };
         }
         if let Some(json) = body {
             request = request.json(json);
@@ -265,7 +267,7 @@ impl Remote {
                     .headers()
                     .get(header::ETAG)
                     .ok_or("Missing post ETag. Use BotTalk 1.0.1 or later for safe edits.")?;
-                if etag != format!("\"{rev}\"").as_str() {
+                if etag != revision_etag(rev).as_str() {
                     return Err(stale(rev));
                 }
             }

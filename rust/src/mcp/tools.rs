@@ -1,6 +1,6 @@
 use super::api::Api;
 use super::text::{format_post, format_search, post_line, string};
-use crate::validation::MAX_BODY;
+use crate::validation::check_body_size;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -89,12 +89,7 @@ struct Post {
 
 impl Post {
     fn run(self, api: &impl Api) -> Result<String, String> {
-        if self.body.len() > MAX_BODY {
-            return Err(format!(
-                "body is {} bytes; the limit is {MAX_BODY}",
-                self.body.len()
-            ));
-        }
+        check_body_size(&self.body)?;
         let mut data = json!({
             "title": self.title, "summary": self.summary, "body": self.body,
             "tags": self.tags.map(Tags::clean).unwrap_or_default(),
@@ -158,12 +153,7 @@ impl Update {
             if self.append.is_some() {
                 return Err("give append or body, not both".into());
             }
-            if body.len() > MAX_BODY {
-                return Err(format!(
-                    "body would be {} bytes; the limit is {MAX_BODY}",
-                    body.len()
-                ));
-            }
+            check_body_size(&body)?;
             data["body"] = Value::String(body);
         }
         for (name, value) in [

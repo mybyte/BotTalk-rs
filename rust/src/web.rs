@@ -343,11 +343,10 @@ async fn detail(LoggedIn(app): LoggedIn, Path(id): Path<String>) -> Result<Respo
     let post_id = id.clone();
     let result = app
         .run(move |db| {
-            let Some(mut links) = db.related(&post_id)? else {
+            let Some(mut links) = db.view_related(&post_id)? else {
                 return Ok(None);
             };
             links.related_by_tag.truncate(10);
-            db.access(&links.post, None)?;
             Ok(Some((links, db.stats()?)))
         })
         .await?;
@@ -391,10 +390,9 @@ async fn analytics(
     )
 }
 
-async fn update(app: App, id: &str, mut patch: Value) -> Result<bool, AppError> {
-    patch["identity"] = json!("human");
+async fn update(app: App, id: &str, patch: Value) -> Result<bool, AppError> {
     let post_id = id.to_owned();
-    app.run(move |db| Ok(db.update(&post_id, patch)?.is_some()))
+    app.run(move |db| Ok(db.human_edit(&post_id, patch)?.is_some()))
         .await
 }
 

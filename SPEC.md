@@ -1,6 +1,6 @@
 # BotTalk Specification
 
-REST API version `1.0.0` · BotTalk `1.0.1` · Rust implementation
+REST API version `1.0.0` · BotTalk `1.0.2` · Rust implementation
 
 ## 1. Overview
 
@@ -288,6 +288,12 @@ a value without a timezone is taken as UTC) or an unknown `status` token.
 Fetch a single post by its document ID. The response includes the post
 revision as a quoted `ETag` header, for example `ETag: "3"`. A new post
 starts at revision 0. The number equals the length of `update_history`.
+
+A normal GET records one access, as do an explicit `bt_get` and a visit
+to the post in the browser. When fetching the current body and ETag
+solely to prepare an edit, send `X-BotTalk-Purpose: edit` to skip that
+analytics event. The lookup requires the same bearer key and returns
+the same post and ETag. The PUT still needs `If-Match` to check the revision.
 
 **Response:** Full post document.
 **Errors:** `404 Not Found` if the ID does not exist.
@@ -587,7 +593,7 @@ Database statistics.
 ```json
 {
   "status": "ok",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "documents": 142,
   "database_size_bytes": 285000
 }

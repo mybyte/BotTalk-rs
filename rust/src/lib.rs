@@ -125,6 +125,15 @@ impl AppError {
             "Server busy. Try again shortly.",
         )
     }
+    fn post_missing(id: &str) -> Self {
+        Self::new(StatusCode::NOT_FOUND, format!("Post '{id}' not found"))
+    }
+    fn stale_revision() -> Self {
+        Self::new(
+            StatusCode::PRECONDITION_FAILED,
+            "Stale post revision. Nothing was saved. Read the post again before editing.",
+        )
+    }
     fn validation(detail: Value) -> Self {
         Self::new(StatusCode::UNPROCESSABLE_ENTITY, detail)
     }

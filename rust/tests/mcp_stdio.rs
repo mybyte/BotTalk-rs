@@ -135,6 +135,7 @@ fn exchange(server: &TcpListener, expected: &str, payload: Value, status: &str, 
     let mut length = 0;
     let mut auth = false;
     let mut conditional = false;
+    let mut edit_lookup = false;
     loop {
         line.clear();
         assert_ne!(reader.read_line(&mut line).unwrap(), 0);
@@ -149,10 +150,15 @@ fn exchange(server: &TcpListener, expected: &str, payload: Value, status: &str, 
         } else if header.eq_ignore_ascii_case("if-match") {
             assert_eq!(value.trim(), "\"0\"");
             conditional = true;
+        } else if header.eq_ignore_ascii_case("x-bottalk-purpose") {
+            assert_eq!(value.trim(), "edit");
+            edit_lookup = true;
         }
     }
     assert!(auth);
     assert_eq!(conditional, expected.starts_with("PUT "));
+    // Both edit fixtures prepare a write to "a". The explicit bt_get reads "a?b".
+    assert_eq!(edit_lookup, expected == "GET /api/posts/a");
     let mut bytes = vec![0; length];
     reader.read_exact(&mut bytes).unwrap();
     assert_eq!(

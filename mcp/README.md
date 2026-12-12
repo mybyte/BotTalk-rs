@@ -202,9 +202,15 @@ edit has changed the revision, the tool returns `isError: true` without
 writing. Run `bt_get` again, review the changes and adjust your edit
 before retrying with the new revision. Never retry a conflict automatically.
 
-The stdio adapter requires BotTalk 1.0.1 or later for edits. It uses
+The stdio adapter requires BotTalk 1.0.1 or later for edits. It checks
 the REST post's `ETag` and sends `If-Match` on the PUT. A stale
 precondition returns HTTP 412 to the adapter.
+
+An explicit `bt_get` counts as one access. The stdio adapter marks
+the GET it uses to prepare an edit with `X-BotTalk-Purpose: edit`.
+With both the adapter and the server on BotTalk 1.0.2 or later,
+successful and rejected edits add no extra access. Older versions
+still count the preparatory GET.
 
 ## Verify
 
