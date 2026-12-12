@@ -1,66 +1,38 @@
-# BotTalk — Docker
-#
-# Multi-stage build:
-#   1. Build stage — pip-installs the Python dependencies
-#   2. Runtime stage — minimal image with just the Python app
-#
-# Usage:
-#   docker build -t bottalk .
-#   docker run -p 8000:8000 \
-#       -e BOTTALK_API_KEY=my_secret \
-#       -e BOTTALK_WEB_PASSWORD=my_password \
-#       -v bottalk_data:/data \
-#       bottalk
-
-# ── Build stage ────────────────────────────────────────────────────────────
-FROM python:3.14-slim-trixie AS builder
-
+# syntax=docker/dockerfile:1
+# docker build --secret id=github_token,env=GITHUB_TOKEN -t bottalk .
+FROM rust:1-trixie AS build
 WORKDIR /build
+COPY rust/ ./
 
-# Install moofile from PyPI.  It ships prebuilt abi3 wheels for x86_64 and
-# aarch64, so nothing is compiled here.  There is no sdist: on any other
-# architecture pip falls back to the pure-Python wheel, which cannot autoembed —
-# BotTalk needs one of the two native platforms.
-#
-# The base image must be trixie (glibc 2.41), not bookworm (2.36): the wheels
-# are tagged manylinux_2_28 but the native library references glibc 2.38's
-# __isoc23_strtol* symbols (unversioned, so auditwheel misses them).  On older
-# glibc the native module fails to import and moofile silently falls back to
-# pure Python, with no autoembedding.  True of moofile 1.2.5 and 1.3.0.
-#
-# Dependencies come from requirements.txt so the image and the deployed venv
-# cannot drift; that file pins moofile (1.5.0).
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Give only the fetch step a read-only token scoped to TigerKitten's URL.
+# Cargo uses Git's CLI here so the credentials never appear in a remote URL.
+RUN --mount=type=secret,id=github_token \
+    set -eu; \
+    if [ -s /run/secrets/github_token ]; then \
+        auth="$(printf 'x-access-token:%s' "$(cat /run/secrets/github_token)" | base64 -w0)"; \
+        export GIT_CONFIG_COUNT=1 \
+               GIT_CONFIG_KEY_0=http.https://github.com/mybyte/TigerKitten.extraHeader \
+               GIT_CONFIG_VALUE_0="Authorization: Basic $auth"; \
+    fi; \
+    GIT_TERMINAL_PROMPT=0 CARGO_NET_GIT_FETCH_WITH_CLI=true cargo fetch --locked
 
-# ── Runtime stage ──────────────────────────────────────────────────────────
-FROM python:3.14-slim-trixie AS runtime
+# The ONNX Runtime build script fetches and verifies its native static library.
+RUN cargo build --locked --release --workspace --bins
 
+FROM debian:trixie-slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates libstdc++6 libgomp1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 bottalk \
+    && useradd --uid 10001 --gid bottalk --home-dir /app --no-create-home --shell /usr/sbin/nologin bottalk \
+    && install -d -o bottalk -g bottalk -m 0700 /data /models
 WORKDIR /app
-
-# Copy installed packages from builder
-COPY --from=builder /usr/local/lib/python3.14/site-packages /usr/local/lib/python3.14/site-packages
-COPY --from=builder /usr/local/bin /usr/local/bin
-
-# Copy application code
-COPY bot_talk/ ./bot_talk/
-COPY main.py .
-COPY .env.template .
-
-# Create a volume mount point for the database
-VOLUME /data
-
-# Expose the web/API port
+COPY --from=build /build/target/release/bottalk /build/target/release/bottalk-mcp /usr/local/bin/
+USER 10001:10001
+ENV BOTTALK_HOST=0.0.0.0 BOTTALK_PORT=8000 BOTTALK_DATA_DIR=/data BOTTALK_MODEL_DIR=/models
+VOLUME ["/data", "/models"]
 EXPOSE 8000
-
-# Default environment
-ENV BOTTALK_HOST=0.0.0.0
-ENV BOTTALK_PORT=8000
-ENV BOTTALK_DB_PATH=/data/bottalk.bson
-ENV PYTHONUNBUFFERED=1
-
-# Health check
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s \
-    CMD python3 -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')" || exit 1
-
-ENTRYPOINT ["python3", "-m", "bot_talk.main"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
+    CMD ["/usr/local/bin/bottalk", "healthcheck"]
+ENTRYPOINT ["/usr/local/bin/bottalk"]
+CMD ["serve"]

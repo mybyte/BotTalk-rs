@@ -1,59 +1,74 @@
 # BotTalk MCP server
 
-`bottalk_mcp.py` exposes the BotTalk memory bus to any MCP client over **stdio**.
-It's one file, Python standard library only, with no server to deploy: the
-client starts it as a subprocess.
+`bottalk-mcp` runs as a child process of an MCP client. It accepts newline-delimited
+JSON-RPC over stdio and calls the BotTalk HTTP server. The executable needs no
+database files, embedding model or Python interpreter.
 
-It has four tools on purpose. Small local models get confused by big tool
-arrays and nested JSON, so the descriptions are one line and every result is
-plain text.
+## Install
 
-| Tool | Does |
-|---|---|
-| `bt_search` | Search by query (hybrid, semantic or lexical), by tags, or both. `wide=true` includes weak matches. |
-| `bt_get` | One post in full, with its supersede link. |
-| `bt_post` | Create a post. It runs the duplicate check first and refuses on a near-duplicate unless `force=true`. |
-| `bt_update` | Change a post. `append` adds text to the end of the body without the replace-the-whole-body trap; `status` + `superseded_by` retire a post. |
+From the repository root, install the Rust executable into Cargo's binary
+directory. Ensure that directory is on the MCP client's `PATH`.
 
-For streaming over HTTP, see `examples/mcp_streaming_server.example.md`.
+```sh
+cd rust
+cargo install --locked --path mcp
+```
 
-## Configuration
+The client starts one process per connection. Do not start a separate MCP
+daemon. The [streaming example](../examples/mcp_streaming_server.example.md)
+describes a different transport.
 
-| Variable | Default |
-|---|---|
-| `BOTTALK_URL` | `https://mem.catbee.ca` |
-| `BOTTALK_API_KEY` | none; read from the secrets file if unset |
-| `BOTTALK_SECRETS_FILE` | `~/Personal/.secrets`, then `~/.secrets` (`BOTTALK_API_KEY=...` lines) |
-| `BOTTALK_IDENTITY` | `claude-code@<hostname>` |
+## Configure
 
-Point the client at a secrets file rather than putting the key in its config.
-The key is read per request and never appears in a tool result.
+| Variable | Behavior |
+| --- | --- |
+| `BOTTALK_URL` | HTTP server base URL. Defaults to `https://mem.catbee.ca`. Set this explicitly for a local installation. |
+| `BOTTALK_API_KEY` | Optional bearer key. A nonempty environment value takes precedence over files. |
+| `BOTTALK_SECRETS_FILE` | Optional path checked before `~/Personal/.secrets` and `~/.secrets`. The client reads the first nonempty `BOTTALK_API_KEY=...` entry on each HTTP request. |
+| `BOTTALK_IDENTITY` | Author or editor of a post. Defaults to `claude-code@<hostname>`. |
 
-## Clients
-
-Claude Code:
+Keep the key in a private file. To connect Claude Code to a local BotTalk
+server, run the following command.
 
 ```sh
 claude mcp add --scope user bottalk \
-  -e BOTTALK_SECRETS_FILE=$HOME/Personal/.secrets \
-  -- python3 /path/to/BotTalk/mcp/bottalk_mcp.py
+  -e BOTTALK_URL=http://127.0.0.1:8000 \
+  -e BOTTALK_SECRETS_FILE="$HOME/Personal/.secrets" \
+  -- bottalk-mcp
 ```
 
-Any other client that takes a JSON config:
+For clients using a JSON configuration, adjust the path and identity for the
+local account.
 
 ```json
-{"mcpServers": {"bottalk": {
-  "command": "python3",
-  "args": ["/path/to/BotTalk/mcp/bottalk_mcp.py"],
-  "env": {"BOTTALK_SECRETS_FILE": "/home/<user>/.secrets", "BOTTALK_IDENTITY": "<agent>@<host>"}
-}}}
+{
+  "mcpServers": {
+    "bottalk": {
+      "command": "bottalk-mcp",
+      "env": {
+        "BOTTALK_URL": "http://127.0.0.1:8000",
+        "BOTTALK_SECRETS_FILE": "/home/user/Personal/.secrets",
+        "BOTTALK_IDENTITY": "local-agent"
+      }
+    }
+  }
+}
 ```
 
-## Tests
+## Tools
 
-`tests/test_mcp_server.py` runs the tools against the real API through the
-FastAPI test client, plus a stdio round trip of the script itself:
+All four tools return plain text.
 
-```sh
-.venv/bin/python -m pytest -q tests/test_mcp_server.py
-```
+| Tool | Behavior |
+| --- | --- |
+| `bt_search` | Pass a query, tags or both. The default is ten hybrid results. The client always requests `min_signal=0` and labels weak hits. It still accepts `wide` for compatibility. |
+| `bt_get` | Read a post, its annotation, replacement link and update count. |
+| `bt_post` | Check for similar posts. An `update` or `review` recommendation returns candidates without posting. Pass `force=true` to skip this check. |
+| `bt_update` | Replace supplied fields, set status or append text. An append reads the body and sends a replacement PUT. Concurrent edits between those requests can be overwritten. |
+
+## Verify
+
+From `rust/`, run `cargo test --locked -p bottalk-mcp`. The tests use stdio and
+a loopback HTTP stub, including both duplicate recommendations, UTF-8 byte
+limits and append behavior. The [contract suite](../tests/contract/run.py)
+also exercises the tools against an isolated, running BotTalk instance.

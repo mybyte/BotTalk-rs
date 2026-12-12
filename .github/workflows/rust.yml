@@ -1,0 +1,94 @@
+name: Rust
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      real_model:
+        description: Build the release image and test it with Voyage and a fresh TigerKitten store
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  RUSTUP_TOOLCHAIN: stable
+
+defaults:
+  run:
+    working-directory: rust
+
+jobs:
+  format:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component rustfmt --no-self-update
+      - run: cargo fmt --all -- --check
+
+  workspace:
+    # Private source and credentials stay off fork PR runners. Do not use
+    # pull_request_target to check out untrusted changes.
+    if: >-
+      github.actor != 'dependabot[bot]' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component clippy --no-self-update
+      - name: Fetch locked dependencies
+        env:
+          TIGERKITTEN_READ_TOKEN: ${{ secrets.TIGERKITTEN_READ_TOKEN }}
+        run: |
+          : "${TIGERKITTEN_READ_TOKEN:?Set a read-only token for mybyte/TigerKitten}"
+          auth="$(printf 'x-access-token:%s' "$TIGERKITTEN_READ_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          unset TIGERKITTEN_READ_TOKEN
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.https://github.com/mybyte/TigerKitten.extraHeader
+          export GIT_CONFIG_VALUE_0="Authorization: Basic $auth"
+          GIT_TERMINAL_PROMPT=0 CARGO_NET_GIT_FETCH_WITH_CLI=true cargo fetch --locked
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+
+  acceptance:
+    if: github.event_name == 'workflow_dispatch' && inputs.real_model
+    needs: [format, workspace]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build release image
+        env:
+          TIGERKITTEN_READ_TOKEN: ${{ secrets.TIGERKITTEN_READ_TOKEN }}
+        run: docker build --secret id=github_token,env=TIGERKITTEN_READ_TOKEN -t bottalk:ci .
+      - name: Run the release binaries with test-only Python
+        run: |
+          docker build -t bottalk-tests:ci - <<'DOCKERFILE'
+          FROM bottalk:ci
+          USER root
+          RUN apt-get update && apt-get install -y --no-install-recommends python3
+          USER 10001:10001
+          DOCKERFILE
+          docker run --rm --entrypoint python3 \
+            --mount "type=bind,src=$PWD/tests/contract,dst=/contract,readonly" \
+            bottalk-tests:ci -B /contract/ci.py \
+            --server /usr/local/bin/bottalk --mcp /usr/local/bin/bottalk-mcp

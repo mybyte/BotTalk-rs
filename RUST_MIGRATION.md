@@ -1,6 +1,12 @@
 # Refactoring BotTalk in Rust with TigerKitten
 
-**Proposal · 12 December 2026 · BotTalk base `74098ee`**
+**Design record · 12 December 2026 · BotTalk base `74098ee`**
+
+The Rust implementation is in [rust/](rust/). For current commands see the
+[operator guide](README.md), [API specification](SPEC.md) and
+[verification report](tests/contract/RESULTS.md). The design below records
+the original plan. References to the previous implementation are pinned
+to its source revision.
 
 Ship a Rust server that existing bots, browsers and MCP clients can use at the
 same URLs. Store posts, edit history and usage events in one embedded
@@ -38,11 +44,11 @@ parallel once the storage layout and interfaces in step 3 are stable.
 
 ## Baseline and dependency choices
 
-Use the running behavior of [the routes](bot_talk/routes.py), [models](bot_talk/models.py),
-[database](bot_talk/database.py) and [tests](tests/) to resolve differences with
-[SPEC.md](SPEC.md). Install [requirements.txt](requirements.txt) plus `pytest`
+Use the running behavior of [the routes](https://github.com/patw/BotTalk/blob/74098ee6c878c21e0280940a8a49aa43d123b3df/bot_talk/routes.py), [models](https://github.com/patw/BotTalk/blob/74098ee6c878c21e0280940a8a49aa43d123b3df/bot_talk/models.py),
+[database](https://github.com/patw/BotTalk/blob/74098ee6c878c21e0280940a8a49aa43d123b3df/bot_talk/database.py) and [tests](https://github.com/patw/BotTalk/tree/74098ee6c878c21e0280940a8a49aa43d123b3df/tests) to resolve differences with
+[SPEC.md](SPEC.md). Install [requirements.txt](https://github.com/patw/BotTalk/blob/74098ee6c878c21e0280940a8a49aa43d123b3df/requirements.txt) plus `pytest`
 and `httpx` in a clean environment and run `python -m pytest tests/ -q`. The wrapper and
-Docker build use **moofile 1.5.0**. The script metadata in [main.py](main.py)
+Docker build use **moofile 1.5.0**. The script metadata in [main.py](https://github.com/patw/BotTalk/blob/74098ee6c878c21e0280940a8a49aa43d123b3df/main.py)
 still selects 1.3.0 and the README badge says 1.2.2. Record resolved package
 versions, model checksums and any baseline failures. Verify a real semantic hit
 before accepting the reference environment.
@@ -78,13 +84,13 @@ small command-line entry point. TigerKitten is the sole storage engine.
 
 | Current code | Proposed Rust module | Interface and responsibility |
 | --- | --- | --- |
-| [Startup](bot_talk/main.py), [auth](bot_talk/auth.py), [routes](bot_talk/routes.py) | `bottalk::{config,http}` | Axum on Tokio, Serde request/response types, bearer checks, error mapping, OpenAPI and graceful shutdown. |
-| [Models](bot_talk/models.py), mutation and tag rules | `bottalk::{posts,tags}` | Validate input, normalize tags, construct a proposed edit and its audit record. Inject a clock and ID generator for tests. |
-| [Database](bot_talk/database.py), [analytics](bot_talk/analytics.py) | `bottalk::{store,analytics}` | Own BSON encoding, transactions, collection setup and query execution. Expose post operations, filtered pages, ranked candidates and report inputs. |
+| [Startup](https://github.com/patw/BotTalk/blob/74098ee6c878c21e0280940a8a49aa43d123b3df/bot_talk/main.py), [auth](https://github.com/patw/BotTalk/blob/74098ee6c878c21e0280940a8a49aa43d123b3df/bot_talk/auth.py), [routes](https://github.com/patw/BotTalk/blob/74098ee6c878c21e0280940a8a49aa43d123b3df/bot_talk/routes.py) | `bottalk::{config,http}` | Axum on Tokio, Serde request/response types, bearer checks, error mapping, OpenAPI and graceful shutdown. |
+| [Models](https://github.com/patw/BotTalk/blob/74098ee6c878c21e0280940a8a49aa43d123b3df/bot_talk/models.py), mutation and tag rules | `bottalk::{posts,tags}` | Validate input, normalize tags, construct a proposed edit and its audit record. Inject a clock and ID generator for tests. |
+| [Database](https://github.com/patw/BotTalk/blob/74098ee6c878c21e0280940a8a49aa43d123b3df/bot_talk/database.py), [analytics](https://github.com/patw/BotTalk/blob/74098ee6c878c21e0280940a8a49aa43d123b3df/bot_talk/analytics.py) | `bottalk::{store,analytics}` | Own BSON encoding, transactions, collection setup and query execution. Expose post operations, filtered pages, ranked candidates and report inputs. |
 | Search logic in database and routes | `bottalk::{embedding,search}` | Produce versioned vectors, combine candidates and compute confidence and dedupe decisions. Tests can supply fixed vectors and scores. |
-| [Web routes](bot_talk/web_routes.py), [sessions](bot_talk/web_auth.py), [templates](bot_talk/templates/) | `bottalk::web` | Adapt templates to MiniJinja with escaping, date and URL helpers. Call the same post and analytics operations as HTTP clients. |
-| [Maintenance tools](tools/) | `bottalk` maintenance commands | Use TigerKitten backup and verification, rebuild indexes and refresh embeddings when the model changes. |
-| [MCP client](mcp/bottalk_mcp.py) | `bottalk-mcp` | Standalone stdio process calling HTTP. It never opens the database. |
+| [Web routes](https://github.com/patw/BotTalk/blob/74098ee6c878c21e0280940a8a49aa43d123b3df/bot_talk/web_routes.py), [sessions](https://github.com/patw/BotTalk/blob/74098ee6c878c21e0280940a8a49aa43d123b3df/bot_talk/web_auth.py), [templates](https://github.com/patw/BotTalk/tree/74098ee6c878c21e0280940a8a49aa43d123b3df/bot_talk/templates) | `bottalk::web` | Adapt templates to MiniJinja with escaping, date and URL helpers. Call the same post and analytics operations as HTTP clients. |
+| [Maintenance tools](https://github.com/patw/BotTalk/tree/74098ee6c878c21e0280940a8a49aa43d123b3df/tools) | `bottalk` maintenance commands | Use TigerKitten backup and verification, rebuild indexes and refresh embeddings when the model changes. |
+| [MCP client](https://github.com/patw/BotTalk/blob/74098ee6c878c21e0280940a8a49aa43d123b3df/mcp/bottalk_mcp.py) | `bottalk-mcp` | Standalone stdio process calling HTTP. It never opens the database. |
 
 Open one owner-local `Store` per server process. Use bounded blocking workers for
 database calls and a separate bounded pool for ONNX. Keep cursors and transactions
@@ -124,7 +130,7 @@ lookup plans and index cost on the fixture corpus before finalizing indexes.
 2. Replace changed fields, keep the original author and set `updated_at` and
    `modified_at` to the same instant. Increment the revision and insert one
    history record containing the *actual* previous values. Preserve the field
-   order in [update_post](bot_talk/database.py). A no-op changes nothing.
+   order in [update_post](https://github.com/patw/BotTalk/blob/74098ee6c878c21e0280940a8a49aa43d123b3df/bot_talk/database.py). A no-op changes nothing.
    Creation sets `modified_at = created_at` and writes `memory_added` in the
    same transaction. Hard deletion removes the post and its history, retaining
    historical events and other posts' replacement pointers.
@@ -218,57 +224,57 @@ never writes a post or records a search.
 
 ### Bot HTTP interface
 
-- [ ] Keep `/api/health` public with its existing JSON. Require a bearer key
+- [x] Keep `/api/health` public with its existing JSON. Require a bearer key
   elsewhere under `/api`. Compare 401 challenges, 404 and 422 `detail` bodies,
   201 creates and empty 204 deletes. Test CORS preflights and preserve
   `/openapi.json`, `/docs`, `/redoc` and version `1.0.0`.
-- [ ] Reproduce create and update validation independently. Bodies are limited
+- [x] Reproduce create and update validation independently. Bodies are limited
   to 4,096 UTF-8 bytes. Title, summary, identity and annotation limits count
   characters. An update replaces only supplied fields. Explicit null clears
   `superseded_by` or `human_annotation` on a post PUT. Omission preserves them.
   Keep the annotation GET and its separate PUT, which requires an `annotation`
   string and records the actor as `human`.
-- [ ] List and tag-only search default to active posts, newest created first.
+- [x] List and tag-only search default to active posts, newest created first.
   Full text queries include all statuses by default. Preserve `status=all`,
   comma lists, pagination, totals before pagination and the tag-only
   `mode="tags"`, score 1 and offset ranks. Relevance search ignores `skip`.
-- [ ] Keep status and replacement links independent. Related posts return
+- [x] Keep status and replacement links independent. Related posts return
   the target or null, newest 50 reverse links, and all distinct exact-tag
   neighbors newest first excluding self. Cover dangling links and cycles.
-- [ ] Port normalization and `TAG_ALIASES`. Consult live spellings first,
+- [x] Port normalization and `TAG_ALIASES`. Consult live spellings first,
   apply alias overrides and deduplicate in input order. Create rejects tags
   longer than 50 characters. Update normalizes and truncates. Match `any`
   against canonical and normalized input, `all` against canonical values.
-- [ ] For `/api/tags` and `/api/tags/lint`, stream projected tag arrays and
+- [x] For `/api/tags` and `/api/tags/lint`, stream projected tag arrays and
   optional titles and count elements in Rust across all statuses. moofile
   implicitly unwinds arrays and TigerKitten's [stage list][status] lacks
   `$unwind`. Preserve prefix/minimum filtering, count and alphabetical order,
   totals before limiting, collisions, violations, aliases, singletons and the
   ordered top 40 fuzzy pairs with bounded edit distance of two.
-- [ ] Keep `/api/stats` counting live posts only. Define `database_size_bytes`
+- [x] Keep `/api/stats` counting live posts only. Define `database_size_bytes`
   as persistent database directory bytes, including events and WAL. Document
   the changed scope. Remove the moofile dead-record ratio from the web view.
 
 ### Browser, usage reports and MCP
 
-- [ ] Test login, logout, session expiry, tamper rejection, 303 login gates,
+- [x] Test login, logout, session expiry, tamper rejection, 303 login gates,
   302 redirects, detail, edit, annotation clearing, status and delete. Use
   signed cookies with `BOTTALK_SECRET_KEY`.
   Preserve the Bootstrap theme, tag links, history, human actor and ten visible
   tag neighbors. Test escaping with hostile content and URLs.
-- [ ] Web browse includes all statuses, 25 per page. Sort by `modified_at`
+- [x] Web browse includes all statuses, 25 per page. Sort by `modified_at`
   by default, with creation as the tie-breaker. Every post has both timestamps.
   Support creation sort. Tags take precedence over a query. Web queries use
   lexical top 100. Page in the store to fix the current empty pages beyond the
   1,000-row prefetch. Record that change as an intentional difference.
-- [ ] Reproduce [event recording and reports](bot_talk/analytics.py) for
+- [x] Reproduce [event recording and reports](https://github.com/patw/BotTalk/blob/74098ee6c878c21e0280940a8a49aa43d123b3df/bot_talk/analytics.py) for
   `/api/analytics` and `/analytics`. Log successful API/web detail accesses
   and API searches. For tag browse save total matches and just the page IDs.
   Test UTC days, zero-result queries, unused/deleted posts, top lists, tag
   coverage, identity hits, age, reach and concentration. Count each search
   once if a returned ID or the same nonempty `X-BotTalk-Session` leads to
   access within 0–300 seconds inclusive.
-- [ ] Run [the Python MCP client](mcp/README.md) unchanged against Rust, then
+- [x] Run [the Python MCP client](https://github.com/patw/BotTalk/blob/74098ee6c878c21e0280940a8a49aa43d123b3df/mcp/bottalk_mcp.py) unchanged against Rust, then
   run identical JSON-RPC transcripts against the Rust client. Preserve
   negotiation, tool schemas, plain text results, errors and secrets lookup.
   `bt_search` sends `min_signal=0` even without `wide`. Test `bt_get`,
@@ -293,7 +299,7 @@ never writes a post or records a search.
 
 ## Release gates
 
-Keep the [Python tests](tests/conftest.py) as a reference. Several inject a
+Keep the [Python tests](https://github.com/patw/BotTalk/blob/74098ee6c878c21e0280940a8a49aa43d123b3df/tests/conftest.py) as a reference. Several inject a
 database, patch a client or use an in-process FastAPI test client. Add a
 black-box suite that starts each server on a separate loopback port with
 isolated test data. Point MCP explicitly at those ports. Use fixed IDs and a
@@ -322,7 +328,7 @@ reproducible, sanitized replay set and scorer as part of step 1.
   signing key. Document development reload separately. Update [the wrapper](bottalk.sh),
   [systemd unit](deploy/bottalk.service) and [nginx deployment](deploy/mem.catbee.ca)
   together. Keep loopback port 8000 behind the existing proxy.
-- Replace the [Python container](Dockerfile) with a locked multi-stage Rust
+- Replace the [Python container](https://github.com/patw/BotTalk/blob/74098ee6c878c21e0280940a8a49aa43d123b3df/Dockerfile) with a locked multi-stage Rust
   build and a non-root runtime. Mount the data directory and verified model
   cache separately. Replace the Python health probe and make readiness depend
   on successful recovery, schema checks, text readiness and a model self-test.

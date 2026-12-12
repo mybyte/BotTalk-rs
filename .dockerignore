@@ -1,0 +1,10 @@
+# Only the locked Rust workspace and its embedded assets enter the build.
+**
+!rust/Cargo.toml
+!rust/Cargo.lock
+!rust/openapi.json
+!rust/src/**/*.rs
+!rust/templates/*.html
+!rust/mcp/Cargo.toml
+!rust/mcp/src/**/*.rs
+!rust/mcp/src/tools.json

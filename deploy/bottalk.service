@@ -5,10 +5,14 @@ After=network-online.target
 [Service]
 User=beholder
 Group=beholder
-Restart=always
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=120s
+NoNewPrivileges=true
+UMask=0077
 SyslogIdentifier=bottalk
 WorkingDirectory=/home/beholder/BotTalk
-ExecStart=/home/beholder/BotTalk/bottalk.sh
+ExecStart=/usr/local/bin/bottalk serve
 Environment=HOME=/home/beholder
 
 [Install]
