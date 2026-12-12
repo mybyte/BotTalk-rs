@@ -1,0 +1,50 @@
+[workspace]
+members = ["mcp"]
+resolver = "3"
+
+[package]
+name = "bottalk"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+axum = "0.8"
+bson = { version = "3.1", features = ["serde", "chrono-0_4"] }
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.5", features = ["derive", "env"] }
+dotenvy = "0.15"
+hex = "0.4"
+hmac = "0.12"
+indexmap = "2"
+minijinja = { version = "2", features = ["builtins", "urlencode"] }
+rand = "0.9"
+regex = "=1.12.4"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+rust-stemmers = "1.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_urlencoded = "0.7"
+sha2 = "0.10"
+subtle = "2"
+tempfile = "3"
+tinykitten-store = { git = "https://github.com/mybyte/TigerKitten", rev = "4c8efcedfbacefd906afa9580548f5c9af9ae401" }
+tinykitten-aggregate = { git = "https://github.com/mybyte/TigerKitten", rev = "4c8efcedfbacefd906afa9580548f5c9af9ae401" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync"] }
+tower-http = { version = "0.6", features = ["cors"] }
+tracing = "0.1"
+tracing-subscriber = "0.3"
+v4nano-embed = { git = "https://github.com/patw/moofile", rev = "4c994ef20f38d38d3256ecb8df90424cd4d34556" }
+
+[dev-dependencies]
+tinykitten-engine = { git = "https://github.com/mybyte/TigerKitten", rev = "4c8efcedfbacefd906afa9580548f5c9af9ae401", features = ["test-hooks"] }
+tower = { version = "0.5", features = ["util"] }
+
+[profile.dev]
+incremental = false
+debug = 0
+
+[profile.test]
+incremental = false
+debug = 0

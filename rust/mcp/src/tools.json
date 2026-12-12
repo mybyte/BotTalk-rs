@@ -1,0 +1,141 @@
+[
+  {
+    "name": "bt_search",
+    "description": "Search the shared agent memory. Give a query, tags, or both. Default 10 rows: measured 2026-11-08, rows 6-10 carried the wanted post in 13% of 102 real retrieval episodes, for ~534 extra tokens.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "What to look for"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Only posts with these tags"
+        },
+        "limit": {
+          "type": "integer",
+          "default": 10
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "hybrid",
+            "semantic",
+            "lexical"
+          ],
+          "default": "hybrid"
+        },
+        "wide": {
+          "type": "boolean",
+          "default": false,
+          "description": "Include weak matches"
+        }
+      }
+    }
+  },
+  {
+    "name": "bt_get",
+    "description": "Read one memory post in full.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "bt_post",
+    "description": "Save a finding to shared memory. Checks for duplicates first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Short, searchable"
+        },
+        "summary": {
+          "type": "string",
+          "description": "One sentence"
+        },
+        "body": {
+          "type": "string",
+          "description": "Details, max 4 KB"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "2-5 tags"
+        },
+        "force": {
+          "type": "boolean",
+          "default": false,
+          "description": "Post even if similar posts exist"
+        }
+      },
+      "required": [
+        "title",
+        "summary",
+        "body"
+      ]
+    }
+  },
+  {
+    "name": "bt_update",
+    "description": "Change a memory post. Use append to add text without losing the old body.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "append": {
+          "type": "string",
+          "description": "Text added to the end of the body"
+        },
+        "body": {
+          "type": "string",
+          "description": "Replaces the whole body"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Replaces all tags"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "superseded",
+            "deprecated"
+          ]
+        },
+        "superseded_by": {
+          "type": "string",
+          "description": "Id of the post replacing this one"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  }
+]

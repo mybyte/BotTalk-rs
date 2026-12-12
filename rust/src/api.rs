@@ -1,0 +1,222 @@
+//! Bot HTTP routes, schema and public readiness endpoint.
+mod params;
+
+use crate::{
+    App, AppError,
+    model::{Post, Related},
+    validation::{self, Body},
+};
+use axum::{
+    Json, Router,
+    extract::{MatchedPath, Path, Query, Request, State, rejection::JsonRejection},
+    http::{HeaderMap, StatusCode, header},
+    middleware::{self, Next},
+    response::{Html, Response},
+    routing::{get, post},
+};
+use params::Params;
+use serde_json::{Value, json};
+use subtle::ConstantTimeEq;
+use tower_http::cors::CorsLayer;
+
+type Reply<T = Value> = Result<Json<T>, AppError>;
+type Payload = Result<Json<Value>, JsonRejection>;
+
+pub fn router(app: App) -> Router {
+    let protected = Router::new()
+        .route("/posts", get(list).post(create))
+        .route("/posts/{id}", get(detail).put(update).delete(remove))
+        .route("/posts/{id}/related", get(related))
+        .route("/posts/{id}/annotation", get(annotation).put(annotate))
+        .route("/search", get(search))
+        .route("/dedupe", post(dedupe))
+        .route("/tags", get(tags))
+        .route("/tags/lint", get(lint))
+        .route("/stats", get(stats))
+        .route("/analytics", get(analytics))
+        .route_layer(middleware::from_fn_with_state(app.clone(), authorize));
+    Router::new()
+        .nest("/api",protected)
+        .route("/api/health", get(health))
+        .route("/openapi.json", get(||async{
+            ([(header::CONTENT_TYPE,"application/json")],include_str!("../openapi.json"))
+        }))
+        .route("/docs",get(||async{Html(r#"<!doctype html><html><head><title>BotTalk API</title><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css"></head><body><div id="api"></div><script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"></script><script>SwaggerUIBundle({url:'/openapi.json',dom_id:'#api'})</script></body></html>"#)}))
+        .route("/redoc",get(||async{Html(r#"<!doctype html><html><head><title>BotTalk API</title></head><body><redoc spec-url="/openapi.json"></redoc><script src="https://cdn.jsdelivr.net/npm/redoc@2/bundles/redoc.standalone.js"></script></body></html>"#)}))
+        .merge(crate::web::router())
+        .fallback(||async{AppError::new(StatusCode::NOT_FOUND,"Not Found")})
+        .layer(CorsLayer::very_permissive())
+        .layer(middleware::from_fn_with_state(app.clone(),observe))
+        .with_state(app)
+}
+
+// Route templates carry neither post IDs nor query strings.
+async fn observe(State(app): State<App>, request: Request, next: Next) -> Response {
+    let route = request.extensions().get::<MatchedPath>().cloned();
+    let method = request.method().clone();
+    let start = std::time::Instant::now();
+    let response = next.run(request).await;
+    let path = route.as_ref().map_or("unmatched", MatchedPath::as_str);
+    if path != "/api/health" || response.status().is_server_error() {
+        tracing::info!(%method,path,status=response.status().as_u16(),ms=start.elapsed().as_millis() as u64,
+            available_workers=app.slots.available_permits(),"HTTP");
+    }
+    response
+}
+
+async fn authorize(
+    State(app): State<App>,
+    request: Request,
+    next: Next,
+) -> Result<Response, AppError> {
+    let value = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.split_once(' '))
+        .filter(|(scheme, key)| scheme.eq_ignore_ascii_case("bearer") && !key.is_empty());
+    let Some((_, key)) = value else {
+        return Err(AppError::new(
+            StatusCode::UNAUTHORIZED,
+            "Missing API key. Provide it as: Authorization: Bearer <key>",
+        ));
+    };
+    if !bool::from(key.as_bytes().ct_eq(app.config.api_key.as_bytes())) {
+        return Err(AppError::new(StatusCode::UNAUTHORIZED, "Invalid API key"));
+    }
+    Ok(next.run(request).await)
+}
+
+fn session(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get("x-bottalk-session")
+        .and_then(|h| h.to_str().ok())
+        .map(str::to_string)
+}
+
+fn body(payload: Payload) -> Result<Value, AppError> {
+    match payload {
+        Ok(Json(value)) => Ok(value),
+        Err(JsonRejection::MissingJsonContentType(_)) => Err(AppError::validation(
+            json!([{"type":"missing","loc":["body"],"msg":"Field required","input":null}]),
+        )),
+        Err(JsonRejection::BytesRejection(_)) => Err(AppError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Request body too large",
+        )),
+        Err(_) => Err(AppError::validation(
+            json!([{"type":"json_invalid","loc":["body"],"msg":"JSON decode error","input":{}}]),
+        )),
+    }
+}
+
+fn found<T>(id: &str, post: Option<T>) -> anyhow::Result<T> {
+    post.ok_or_else(|| {
+        AppError::new(StatusCode::NOT_FOUND, format!("Post '{id}' not found")).into()
+    })
+}
+
+async fn health(State(app): State<App>) -> Reply {
+    if !app.run(|db| Ok(db.repo.healthy())).await? {
+        return Err(AppError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Storage unavailable",
+        ));
+    }
+    Ok(Json(json!({"status":"ok","service":"BotTalk"})))
+}
+
+async fn list(State(app): State<App>, Query(params): Query<Params>) -> Reply {
+    let (skip, limit) = params.page()?;
+    let filter = params.filter(false)?;
+    let (posts, total) = app
+        .run(move |db| db.page(&filter, skip, limit, false))
+        .await?;
+    Ok(Json(
+        json!({"posts":posts,"total":total,"skip":skip,"limit":limit}),
+    ))
+}
+async fn detail(State(app): State<App>, Path(id): Path<String>, headers: HeaderMap) -> Reply<Post> {
+    let session = session(&headers);
+    app.run(move |db| {
+        let p = found(&id, db.get(&id)?)?;
+        db.access(&p, session)?;
+        Ok(p)
+    })
+    .await
+    .map(Json)
+}
+async fn create(
+    State(app): State<App>,
+    payload: Payload,
+) -> Result<(StatusCode, Json<Post>), AppError> {
+    let raw = body(payload)?;
+    let p = app.run(move |db| db.create(raw)).await?;
+    Ok((StatusCode::CREATED, Json(p)))
+}
+async fn update(State(app): State<App>, Path(id): Path<String>, payload: Payload) -> Reply<Post> {
+    let raw = body(payload)?;
+    app.run(move |db| found(&id, db.update(&id, raw)?))
+        .await
+        .map(Json)
+}
+async fn remove(State(app): State<App>, Path(id): Path<String>) -> Result<StatusCode, AppError> {
+    app.run(move |db| found(&id, db.delete(&id)?.then_some(StatusCode::NO_CONTENT)))
+        .await
+}
+async fn related(State(app): State<App>, Path(id): Path<String>) -> Reply<Related> {
+    app.run(move |db| found(&id, db.related(&id)?))
+        .await
+        .map(Json)
+}
+async fn annotation(State(app): State<App>, Path(id): Path<String>) -> Reply {
+    app.run(move |db| {
+        let p = found(&id, db.get(&id)?)?;
+        Ok(json!({"post_id":id,"human_annotation":p.human_annotation}))
+    })
+    .await
+    .map(Json)
+}
+async fn annotate(State(app): State<App>, Path(id): Path<String>, payload: Payload) -> Reply<Post> {
+    let raw = body(payload)?;
+    app.run(move |db| {
+        validation::validate(Body::Annotation, &raw)?;
+        let edit = json!({"identity":"human","human_annotation":raw["annotation"]});
+        found(&id, db.update(&id, edit)?)
+    })
+    .await
+    .map(Json)
+}
+
+async fn search(State(app): State<App>, Query(params): Query<Params>, headers: HeaderMap) -> Reply {
+    let search = params.search(session(&headers))?;
+    app.run(move |db| db.search(search)).await.map(Json)
+}
+async fn dedupe(State(app): State<App>, payload: Payload) -> Reply {
+    let raw = body(payload)?;
+    app.run(move |db| db.dedupe(raw)).await.map(Json)
+}
+async fn tags(State(app): State<App>, Query(params): Query<Params>) -> Reply {
+    let limit = params.int("limit", 50, 1, 500)?;
+    let min_count = params.int("min_count", 1, 1, usize::MAX)?;
+    app.run(move |db| {
+        Ok(db
+            .tags()?
+            .cloud(params.get("prefix").unwrap_or_default(), min_count, limit))
+    })
+    .await
+    .map(Json)
+}
+async fn lint(State(app): State<App>) -> Reply {
+    app.run(|db| db.lint()).await.map(Json)
+}
+async fn stats(State(app): State<App>) -> Reply {
+    let (count, bytes) = app.run(|db| db.stats()).await?;
+    Ok(Json(
+        json!({"status":"ok","version":env!("CARGO_PKG_VERSION"),"documents":count,"database_size_bytes":bytes}),
+    ))
+}
+async fn analytics(State(app): State<App>, Query(params): Query<Params>) -> Reply {
+    let days = params.int("days", 30, 1, 3650)? as u32;
+    app.run(move |db| db.report(days)).await.map(Json)
+}

@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% block title %}Analytics{% endblock %}
+
+{% macro tag_link(tag) %}
+<a href="/?tags={{ tag|urlencode }}" class="badge bg-secondary text-decoration-none"
+   title="Show all posts tagged '{{ tag }}'">{{ tag }}</a>
+{% endmacro %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h2><i class="bi bi-graph-up"></i> Corpus Analytics</h2>
+        <p class="text-secondary mb-0">Usage, retrieval effectiveness, and corpus health over the last {{ days }} days.</p>
+    </div>
+    <form class="d-flex gap-2">
+        <input class="form-control" type="number" name="days" value="{{ days }}"
+               min="1" max="3650" aria-label="Days to include">
+        <button class="btn btn-info">Update</button>
+    </form>
+</div>
+
+<div class="row g-3 mb-4">
+    {% for label, value in [
+        ('Total memories', report.total_memories),
+        ('Accesses', report.total_accesses),
+        ('Searches', report.total_searches),
+        ('Corpus reach', report.corpus_reach_pct ~ '%')
+    ] %}
+    <div class="col-md-3">
+        <div class="card metric-card">
+            <div class="card-body">
+                <div class="text-secondary">{{ label }}</div>
+                <div class="display-6">{{ value }}</div>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+<div class="row g-3 mb-4">
+    {% for label, value in [
+        ('Search → access', report.search_to_access_pct ~ '%'),
+        ('Unused memories', report.unused_memories),
+        ('Single-access memories', report.single_access_memories),
+        ('Avg age at access', report.avg_memory_age_days ~ ' days'),
+        ('Top-10 concentration', report.top10_concentration_pct ~ '%')
+    ] %}
+    <div class="col-md">
+        <div class="card">
+            <div class="card-body">
+                <div class="small text-secondary">{{ label }}</div>
+                <strong class="fs-4">{{ value }}</strong>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-6">
+        <div class="card">
+            <div class="card-header fw-bold">Top 10 accessed memories</div>
+            <div class="card-body">
+                {% for item in report.top_memories %}
+                <div class="d-flex justify-content-between border-bottom py-2">
+                    <a href="/posts/{{ item.post_id }}">{{ item.title }}</a>
+                    <span class="badge bg-info">{{ item.hits }}</span>
+                </div>
+                {% else %}
+                <p class="text-secondary mb-0">No accesses recorded yet.</p>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="card">
+            <div class="card-header fw-bold">Top 25 tags on accessed memories</div>
+            <div class="card-body">
+                {% for item in report.top_tags %}
+                <div class="d-flex justify-content-between border-bottom py-2">
+                    {{ tag_link(item.tag) }}
+                    <span>{{ item.hits }}</span>
+                </div>
+                {% else %}
+                <p class="text-secondary mb-0">No accesses recorded yet.</p>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4 mt-1">
+    <div class="col-lg-6">
+        <div class="card">
+            <div class="card-header fw-bold">Search effectiveness</div>
+            <div class="card-body">
+                <h6>Most searched queries</h6>
+                {% for item in report.top_queries %}
+                <div class="d-flex justify-content-between">
+                    <span>{{ item.query }}</span><span>{{ item.searches }}</span>
+                </div>
+                {% else %}<span class="text-secondary">None yet.</span>{% endfor %}
+                <hr>
+                <h6>Zero-result queries</h6>
+                {% for item in report.zero_result_queries %}
+                <div class="d-flex justify-content-between">
+                    <span>{{ item.query }}</span><span class="text-danger">{{ item.searches }}</span>
+                </div>
+                {% else %}<span class="text-secondary">None yet.</span>{% endfor %}
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="card">
+            <div class="card-header fw-bold">Tag usefulness</div>
+            <div class="card-body table-responsive">
+                <table class="table table-sm">
+                    <thead><tr><th>Tag</th><th>Memories</th><th>Accesses</th><th>Rate</th></tr></thead>
+                    <tbody>
+                        {% for item in report.tag_stats %}
+                        <tr>
+                            <td>{{ tag_link(item.tag) }}</td>
+                            <td>{{ item.memories }}</td>
+                            <td>{{ item.accesses }}</td>
+                            <td>{{ item.access_rate }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card mt-4">
+    <div class="card-header fw-bold">Daily activity</div>
+    <div class="card-body table-responsive">
+        <table class="table table-sm">
+            <thead><tr><th>Date</th><th>Added</th><th>Searches</th><th>Accesses</th></tr></thead>
+            <tbody>
+                {% for day in report.daily if day.memories_added or day.memories_searched or day.memory_accesses %}
+                <tr>
+                    <td>{{ day.date }}</td>
+                    <td>{{ day.memories_added }}</td>
+                    <td>{{ day.memories_searched }}</td>
+                    <td>{{ day.memory_accesses }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="4" class="text-secondary">No activity recorded yet.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

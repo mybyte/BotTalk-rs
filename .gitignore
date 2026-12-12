@@ -39,5 +39,13 @@ Thumbs.db
 # Local backup snapshots (DB + vendored lib copies) — not project code
 backup_*/
 
-# Docker
-.dockerignore
+# Local Rust builds, databases and ONNX model cache
+target/
+/data/
+/rust/data/
+/backups/
+/rust/backups/
+/models/
+/rust/models/
+*.onnx
+*.onnx_data
