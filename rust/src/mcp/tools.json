@@ -39,7 +39,7 @@
   },
   {
     "name": "bt_get",
-    "description": "Read one memory post in full.",
+    "description": "Read one memory post and its current revision. Review the post before using bt_update.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -92,12 +92,17 @@
   },
   {
     "name": "bt_update",
-    "description": "Change a memory post. Use append to add text without losing the old body.",
+    "description": "Edit the revision you read with bt_get. Use append to add text. On a stale revision, call bt_get again and reconsider the edit before retrying.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "id": {
           "type": "string"
+        },
+        "expected_revision": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The revision returned by bt_get for this post. Never guess or increment it."
         },
         "append": {
           "type": "string",
@@ -134,7 +139,8 @@
         }
       },
       "required": [
-        "id"
+        "id",
+        "expected_revision"
       ]
     }
   }

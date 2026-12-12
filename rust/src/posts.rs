@@ -215,24 +215,45 @@ impl Database {
     }
 
     pub fn update(&self, id: &str, raw: Value) -> Result<Option<Post>> {
-        self.update_with_append(id, raw, None)
+        self.update_if_revision(id, raw, None)
+    }
+
+    pub(crate) fn update_if_revision(
+        &self,
+        id: &str,
+        raw: Value,
+        expected_revision: Option<usize>,
+    ) -> Result<Option<Post>> {
+        self.update_with_append(id, raw, expected_revision, None)
     }
 
     pub(crate) fn update_with_append(
         &self,
         id: &str,
         raw: Value,
+        expected_revision: Option<usize>,
         append: Option<&str>,
     ) -> Result<Option<Post>> {
         validate(Body::Update, &raw)?;
         let mut change: Change = serde_json::from_value(raw.clone())?;
+        let stale = || {
+            AppError::new(
+                axum::http::StatusCode::PRECONDITION_FAILED,
+                "Stale post revision. Nothing was saved. Read the post again before editing.",
+            )
+        };
         for _ in 0..4 {
             let Some(mut entry) = self.repo.snapshot().get(id)? else {
+                if expected_revision.is_some() {
+                    return Err(stale().into());
+                }
                 return Ok(None);
             };
             let old = &entry.post;
             let expected = old.update_history.len();
-            // A concurrent edit can change both the prefix and the space left.
+            if expected_revision.is_some_and(|rev| rev != expected) {
+                return Err(stale().into());
+            }
             if let Some(text) = append {
                 change.body = Some(
                     appended_body(&old.body, text)
@@ -241,8 +262,8 @@ impl Database {
             }
             let summary_changed = change.summary.as_ref().is_some_and(|s| s != &old.summary);
             let body_changed = change.body.as_ref().is_some_and(|s| s != &old.body);
-            // Compute before acquiring the writer lock. Revision validation
-            // below forces an edit racing inference to recompute its vectors.
+            // Compute outside the write transaction. Repo::put checks the
+            // revision again inside the transaction after inference.
             let mut prior = json!({});
             macro_rules! apply {
                 ($field:ident, $new:expr) => {
@@ -280,6 +301,14 @@ impl Database {
             );
             let fields = prior.as_object().unwrap();
             if fields.is_empty() {
+                // A no-op skips put, so check the precondition under the writer lock.
+                if expected_revision.is_some()
+                    && self
+                        .get(id)?
+                        .is_none_or(|p| p.update_history.len() != expected)
+                {
+                    return Err(stale().into());
+                }
                 return Ok(Some(entry.post));
             }
             let changes = fields.keys().cloned().collect::<Vec<_>>().join(", ");
@@ -295,6 +324,10 @@ impl Database {
             entry.index_text();
             if self.repo.put(&entry, Some(expected), None)? {
                 return Ok(Some(entry.post));
+            }
+            // A conditional edit is only valid for the version its author saw.
+            if expected_revision.is_some() {
+                return Err(stale().into());
             }
             tracing::warn!("Edit conflict, re-reading the current revision");
         }

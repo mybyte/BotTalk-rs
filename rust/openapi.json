@@ -263,6 +263,13 @@
         "responses": {
           "200": {
             "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Quoted post revision. Send this value as If-Match when editing the post.",
+                "schema": { "type": "string" },
+                "example": "\"3\""
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -304,6 +311,14 @@
               "type": "string",
               "title": "Post Id"
             }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "description": "Use the single quoted ETag from GET to update only the revision you read.",
+            "schema": { "type": "string" },
+            "example": "\"3\""
           }
         ],
         "requestBody": {
@@ -326,6 +341,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid If-Match header."
+          },
+          "412": {
+            "description": "The post changed or was deleted. Read it again before retrying."
           },
           "422": {
             "description": "Validation Error",

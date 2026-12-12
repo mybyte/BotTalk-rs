@@ -134,6 +134,7 @@ fn exchange(server: &TcpListener, expected: &str, payload: Value, status: &str, 
     assert_eq!(line.trim(), format!("{expected} HTTP/1.1"));
     let mut length = 0;
     let mut auth = false;
+    let mut conditional = false;
     loop {
         line.clear();
         assert_ne!(reader.read_line(&mut line).unwrap(), 0);
@@ -145,9 +146,13 @@ fn exchange(server: &TcpListener, expected: &str, payload: Value, status: &str, 
             length = value.trim().parse().unwrap();
         } else if header.eq_ignore_ascii_case("authorization") {
             auth = value.trim() == "Bearer fake-test-token";
+        } else if header.eq_ignore_ascii_case("if-match") {
+            assert_eq!(value.trim(), "\"0\"");
+            conditional = true;
         }
     }
     assert!(auth);
+    assert_eq!(conditional, expected.starts_with("PUT "));
     let mut bytes = vec![0; length];
     reader.read_exact(&mut bytes).unwrap();
     assert_eq!(
@@ -161,7 +166,7 @@ fn exchange(server: &TcpListener, expected: &str, payload: Value, status: &str, 
     let body = reply.to_string();
     write!(
         stream,
-        "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nConnection: close\r\nETag: \"0\"\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     )
     .unwrap();
@@ -227,7 +232,10 @@ fn tools_use_authenticated_http_with_duplicate_gate_and_append_readback() {
         call("bt_post", args.clone()),
         call("bt_post", args),
         call("bt_post", forced),
-        call("bt_update", json!({"id":"a","append":" after ","tags":[]})),
+        call(
+            "bt_update",
+            json!({"id":"a","append":" after ","tags":[],"expected_revision":0}),
+        ),
         call(
             "bt_search",
             json!({"query":"why & when","limit":200,"tags":["x"," y"]}),
@@ -247,4 +255,38 @@ fn tools_use_authenticated_http_with_duplicate_gate_and_append_readback() {
     assert_eq!(message(&replies[3]), "Updated a: t");
     assert!(message(&replies[4]).contains("Nothing found."));
     assert!(message(&replies[5]).contains("HTTP 404 from /api/posts/a%3Fb"));
+}
+
+#[test]
+fn stdio_surfaces_a_conditional_write_conflict_without_retrying() {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    server.set_nonblocking(true).unwrap();
+    let url = format!("http://{}", server.local_addr().unwrap());
+    let requests = thread::spawn(move || {
+        exchange(
+            &server,
+            "GET /api/posts/a",
+            Value::Null,
+            "200 OK",
+            json!({"body":"before"}),
+        );
+        exchange(
+            &server,
+            "PUT /api/posts/a",
+            json!({"identity":"fixture","body":"after"}),
+            "412 Precondition Failed",
+            json!({"detail":"revision mismatch"}),
+        );
+    });
+    let replies = transcript(
+        &url,
+        &call(
+            "bt_update",
+            json!({"id":"a","expected_revision":0,"body":"after"}),
+        ),
+    );
+    requests.join().unwrap();
+    assert_eq!(replies[0]["result"]["isError"], true);
+    assert!(message(&replies[0]).contains("Stale revision 0"));
+    assert!(message(&replies[0]).contains("bt_get"));
 }

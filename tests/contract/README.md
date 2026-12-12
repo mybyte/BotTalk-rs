@@ -68,16 +68,30 @@ the reference, verifies the stopped store and restores its backup to a
 separate directory. It rebuilds indexes and vectors there, then compares
 all posts, including history, plus search and access counts after restart
 and restore. On the restored store it checks bearer authentication, rejects
-an untrusted Origin and negotiates HTTP MCP. It calls all four tools and
-verifies that the REST API and a logged-in browser see the same edited post.
-These writes happen after the historical comparisons.
+an untrusted Origin and negotiates HTTP MCP. It calls all four tools after
+the historical comparisons.
+
+The HTTP test reads a revision with `bt_get`, then simulates a concurrent
+writer saving a new body through REST. It checks that `bt_update` rejects
+missing and invalid revisions. A stale replacement or append must return
+`isError: true`, tell the model to reread with `bt_get` and explain how to
+pass `expected_revision`. The test verifies that the saved post and history
+are unchanged. It then rereads the post, retries with the current revision
+and checks that REST and the browser show both writers’ changes.
 
 ## Interpret results
 
 - The HTTP checks cover 15 JSON operations and ten browser operations. They
   include validation, access controls, signed cookies, redirects, lifecycle
-  filters, history, reports and deletion. The MCP check compares complete
-  JSON-RPC replies after replacing generated IDs, instance URLs and timestamps.
+  filters, history, reports and deletion. The stdio check compares JSON-RPC
+  replies after replacing generated IDs, instance URLs and timestamps.
+- The Rust stdio report retains the revision returned by `bt_get` and the
+  required nonnegative integer `bt_update.expected_revision`. The runner
+  checks both before comparing with the frozen Python transcript. For that
+  comparison only, it removes the revision line and schema property and
+  restores the two earlier tool descriptions. The station fixture starts
+  at revision zero, so the append can use that value without adding a read
+  to the reference analytics counts.
 - [The replay set](replay.json) contains eight documents, eight answerable
   queries and one unrelated query. Queries request at most five hits with
   the confidence floor disabled. The [scorer](replay.py) averages per-query

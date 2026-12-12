@@ -29,6 +29,10 @@ pub fn post_line(post: &Value) -> String {
 pub fn format_post(post: &Value) -> String {
     let mut lines = vec![
         post_line(post),
+        format!(
+            "revision: {}",
+            post["update_history"].as_array().map_or(0, Vec::len)
+        ),
         format!("summary: {}", string(&post["summary"])),
     ];
     if let Some(tags) = post["tags"].as_array().filter(|tags| !tags.is_empty()) {
@@ -153,7 +157,7 @@ mod tests {
         assert_eq!(
             format_post(&post),
             "[a] (agent · 2026-03-04 02:03) [superseded] Old\n\
-            summary: Summary\ntags: one, two\nSUPERSEDED BY: b (read that one instead)\n\
+            revision: 1\nsummary: Summary\ntags: one, two\nSUPERSEDED BY: b (read that one instead)\n\
             human note: Careful\n\nBody\n\n(1 update(s); last by human)"
         );
     }

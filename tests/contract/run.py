@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
-from mcp_contract import exercise_mcp
+from mcp_contract import exercise_mcp, stdio_matches
 from replay import FIXTURE, compare, replay
 
 POST_FIELDS = {
@@ -294,9 +294,11 @@ def main():
         args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     if baseline:
         errors = compare(ranking, baseline["ranking"])
-        for field in ("dedupe", "analytics", "mcp"):
+        for field in ("dedupe", "analytics"):
             if report[field] != baseline[field]:
                 errors.append(f"{field} differs from baseline")
+        if not stdio_matches(mcp, baseline["mcp"]):
+            errors.append("mcp differs from baseline")
         if errors:
             sys.exit("\n".join(errors))
     print("Passed 15 API operations, 10 web operations, 4 MCP tools and retrieval replay.")

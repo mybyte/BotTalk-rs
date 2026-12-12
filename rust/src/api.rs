@@ -11,7 +11,7 @@ use axum::{
     extract::{MatchedPath, Path, Query, Request, State, rejection::JsonRejection},
     http::{HeaderMap, StatusCode, header},
     middleware::{self, Next},
-    response::{Html, Response},
+    response::{Html, IntoResponse, Response},
     routing::{get, post},
 };
 pub(crate) use params::Params;
@@ -138,16 +138,52 @@ async fn list(State(app): State<App>, Query(params): Query<Params>) -> Reply {
         json!({"posts":posts,"total":total,"skip":skip,"limit":limit}),
     ))
 }
-async fn detail(State(app): State<App>, Path(id): Path<String>, headers: HeaderMap) -> Reply<Post> {
-    let session = session(&headers);
-    app.run(move |db| {
-        let p = found(&id, db.get(&id)?)?;
-        db.access(&p, session)?;
-        Ok(p)
-    })
-    .await
-    .map(Json)
+
+fn revision_etag(revision: usize) -> String {
+    format!("\"{revision}\"")
 }
+
+fn if_match(headers: &HeaderMap) -> Result<Option<usize>, AppError> {
+    let mut values = headers.get_all(header::IF_MATCH).iter();
+    let Some(value) = values.next() else {
+        return Ok(None);
+    };
+    let invalid = || {
+        AppError::new(
+            StatusCode::BAD_REQUEST,
+            "If-Match must contain a single quoted post revision",
+        )
+    };
+    let tag = value.to_str().map_err(|_| invalid())?;
+    let revision = tag
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .and_then(|s| s.parse::<usize>().ok())
+        .ok_or_else(invalid)?;
+    // Entity tags are opaque. Reject alternate spellings such as "01" and "+1".
+    if values.next().is_some() || tag != revision_etag(revision) {
+        return Err(invalid());
+    }
+    Ok(Some(revision))
+}
+
+async fn detail(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, AppError> {
+    let session = session(&headers);
+    let post = app
+        .run(move |db| {
+            let p = found(&id, db.get(&id)?)?;
+            db.access(&p, session)?;
+            Ok(p)
+        })
+        .await?;
+    let etag = revision_etag(post.update_history.len());
+    Ok(([(header::ETAG, etag)], Json(post)))
+}
+
 async fn create(
     State(app): State<App>,
     payload: Payload,
@@ -156,9 +192,15 @@ async fn create(
     let p = app.run(move |db| db.create(raw)).await?;
     Ok((StatusCode::CREATED, Json(p)))
 }
-async fn update(State(app): State<App>, Path(id): Path<String>, payload: Payload) -> Reply<Post> {
+async fn update(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    payload: Payload,
+) -> Reply<Post> {
+    let expected = if_match(&headers)?;
     let raw = body(payload)?;
-    app.run(move |db| found(&id, db.update(&id, raw)?))
+    app.run(move |db| found(&id, db.update_if_revision(&id, raw, expected)?))
         .await
         .map(Json)
 }

@@ -45,12 +45,17 @@ own post.
 
 Use `bt_update` for corrections. A supplied `body` replaces the current
 body and the history retains its previous value. Use `append` for a short
-addition. The client reads the current post and sends a replacement, so
-concurrent edits can race with the read. Check the result.
+addition. Read the post with `bt_get` first. Every update requires the
+integer `expected_revision` from that read, including appends. For example,
+if the post says `revision: 3`, send the following arguments.
 
 ```json
-{"name":"bt_update","arguments":{"id":"<post-id>","append":"Verified again after the compiler upgrade."}}
+{"name":"bt_update","arguments":{"id":"<post-id>","expected_revision":3,"append":"Verified again after the compiler upgrade."}}
 ```
+
+If the revision is missing or stale, the tool returns `isError: true`.
+Run `bt_get` again, review the current text and reconcile your edit before
+retrying with its revision. Never guess the next revision or retry blindly.
 
 For a successor, create the new memory and use the [HTTP API](../SPEC.md)
 to set both `status` and `superseded_by` on the old one. Use the same

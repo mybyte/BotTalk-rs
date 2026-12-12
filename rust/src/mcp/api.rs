@@ -3,7 +3,7 @@ use crate::{
     api::{Params, found},
 };
 use reqwest::blocking::Client;
-use reqwest::{Method, Url};
+use reqwest::{Method, StatusCode, Url, header};
 use serde_json::Value;
 use std::env;
 use std::fs;
@@ -19,7 +19,19 @@ pub(super) trait Api {
     fn search(&self, params: &[(&str, String)]) -> Result<Value, String>;
     fn dedupe(&self, body: &Value) -> Result<Value, String>;
     fn create(&self, body: Value) -> Result<Value, String>;
-    fn update(&self, id: &str, body: Value, append: Option<&str>) -> Result<Value, String>;
+    fn update(
+        &self,
+        id: &str,
+        body: Value,
+        revision: usize,
+        append: Option<&str>,
+    ) -> Result<Value, String>;
+}
+
+fn stale(revision: usize) -> String {
+    format!(
+        "Stale revision {revision}. Nothing was saved. Call bt_get again, review the latest post, and retry only if the change still applies. Use the revision you read as expected_revision."
+    )
 }
 
 pub(super) struct Local<'a> {
@@ -70,11 +82,24 @@ impl Api for Local<'_> {
         Ok(serde_json::json!(self.db.create(body).map_err(detail)?))
     }
 
-    fn update(&self, id: &str, body: Value, append: Option<&str>) -> Result<Value, String> {
+    fn update(
+        &self,
+        id: &str,
+        body: Value,
+        revision: usize,
+        append: Option<&str>,
+    ) -> Result<Value, String> {
         let post = self
             .db
-            .update_with_append(id, body, append)
-            .map_err(detail)?;
+            .update_with_append(id, body, Some(revision), append)
+            .map_err(|error| {
+                let error = AppError::from(error);
+                if error.status == StatusCode::PRECONDITION_FAILED {
+                    stale(revision)
+                } else {
+                    detail(error)
+                }
+            })?;
         let post = found(id, post).map_err(detail)?;
         Ok(serde_json::json!(post))
     }
@@ -182,21 +207,45 @@ impl Api for Remote {
         self.request(Method::POST, self.url("/api/posts")?, Some(&body))
     }
 
-    fn update(&self, id: &str, mut body: Value, append: Option<&str>) -> Result<Value, String> {
-        // The original REST API only supports replacing the entire body.
+    fn update(
+        &self,
+        id: &str,
+        mut body: Value,
+        revision: usize,
+        append: Option<&str>,
+    ) -> Result<Value, String> {
+        let url = self.post_url(id)?;
+        // Check for a revision-aware server before sending any edit. Older
+        // servers can silently ignore If-Match, even for full replacements.
+        let current = self.request_at(Method::GET, url.clone(), None, Some(revision))?;
         if let Some(text) = append {
-            let current = self.get(id)?;
             let old = super::text::string(&current["body"]);
             body["body"] = Value::String(crate::posts::appended_body(old, text)?);
         }
-        self.request(Method::PUT, self.post_url(id)?, Some(&body))
+        self.request_at(Method::PUT, url, Some(&body), Some(revision))
     }
 }
 
 impl Remote {
     fn request(&self, method: Method, url: Url, body: Option<&Value>) -> Result<Value, String> {
+        self.request_at(method, url, body, None)
+    }
+
+    fn request_at(
+        &self,
+        method: Method,
+        url: Url,
+        body: Option<&Value>,
+        revision: Option<usize>,
+    ) -> Result<Value, String> {
         let key = api_key()?;
+        let check_tag = method == Method::GET;
         let mut request = self.client.request(method, url.clone()).bearer_auth(&key);
+        if let Some(rev) = revision
+            && !check_tag
+        {
+            request = request.header(header::IF_MATCH, format!("\"{rev}\""));
+        }
         if let Some(json) = body {
             request = request.json(json);
         }
@@ -204,6 +253,23 @@ impl Remote {
             .send()
             .map_err(|e| format!("could not reach {}: {}", self.base_url, e.without_url()))?;
         let status = response.status();
+        if let Some(rev) = revision {
+            if matches!(
+                status,
+                StatusCode::PRECONDITION_FAILED | StatusCode::NOT_FOUND
+            ) {
+                return Err(stale(rev));
+            }
+            if check_tag && status.is_success() {
+                let etag = response
+                    .headers()
+                    .get(header::ETAG)
+                    .ok_or("Missing post ETag. Use BotTalk 1.0.1 or later for safe edits.")?;
+                if etag != format!("\"{rev}\"").as_str() {
+                    return Err(stale(rev));
+                }
+            }
+        }
         let bytes = response.bytes().map_err(|e| e.without_url().to_string())?;
         if !status.is_success() {
             let detail = String::from_utf8_lossy(&bytes)

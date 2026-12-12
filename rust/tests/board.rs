@@ -263,24 +263,42 @@ async fn mcp_uses_the_same_store_without_an_outbound_request() -> Result<()> {
 }
 
 #[tokio::test]
-async fn overlapping_mcp_appends_keep_both_edits_and_enforce_the_byte_limit() -> Result<()> {
+async fn overlapping_mcp_appends_reject_the_stale_edit_until_the_client_rereads() -> Result<()> {
     let (_dir, db) = board(Arc::new(Model {
         race: Some(Barrier::new(2)),
         ..Default::default()
     }))?;
     let p = db.create(post())?;
     let http = app(db);
-    let append = |text: &str| {
+    let append = |text: &str, revision: usize| {
         let body = json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
-            "params":{"name":"bt_update","arguments":{"id":p.id,"append":text}}});
+            "params":{"name":"bt_update","arguments":{"id":p.id,"append":text,"expected_revision":revision}}});
         mcp_request(&http, body.to_string(), &[], 200)
     };
-    let (a, b) = tokio::try_join!(append("racing A"), append("racing B"))?;
-    assert_eq!(a["result"]["isError"], false);
-    assert_eq!(b["result"]["isError"], false);
-    let oversized = append(&"✓".repeat(1360)).await?;
+    let (a, b) = tokio::try_join!(append("racing A", 0), append("racing B", 0))?;
+    let (winner, loser, saved, retry) = if a["result"]["isError"] == false {
+        (&a, &b, "racing A", "racing B")
+    } else {
+        (&b, &a, "racing B", "racing A")
+    };
+    assert_eq!(winner["result"]["isError"], false);
+    assert_eq!(loser["result"]["isError"], true);
+    let message = loser["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(
+        message.contains("Stale revision 0")
+            && message.contains("bt_get")
+            && message.contains("expected_revision")
+    );
+    let read = json!({"jsonrpc":"2.0","id":2,"method":"tools/call",
+        "params":{"name":"bt_get","arguments":{"id":p.id}}});
+    let before = mcp_request(&http, read.to_string(), &[], 200).await?;
+    let text = before["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("revision: 1") && text.contains(saved) && !text.contains(retry));
+    assert_eq!(append(retry, 0).await?["result"]["isError"], true);
+    let oversized = append(&"✓".repeat(1360), 1).await?;
     assert_eq!(oversized["result"]["isError"], true);
     assert!(oversized.to_string().contains("4096"));
+    assert_eq!(append(retry, 1).await?["result"]["isError"], false);
     let post = call(
         &http,
         "GET",
@@ -290,10 +308,11 @@ async fn overlapping_mcp_appends_keep_both_edits_and_enforce_the_byte_limit() ->
     )
     .await?;
     assert_eq!(post["update_history"].as_array().unwrap().len(), 2);
-    let mut paragraphs: Vec<_> = post["body"].as_str().unwrap().split("\n\n").collect();
-    assert_eq!(paragraphs.remove(0), p.body);
-    paragraphs.sort_unstable();
-    assert_eq!(paragraphs, ["racing A", "racing B"]);
+    assert_eq!(post["body"], format!("{}\n\n{saved}\n\n{retry}", p.body));
+    assert_eq!(
+        post["update_history"][1]["prior"]["body"],
+        format!("{}\n\n{saved}", p.body)
+    );
     Ok(())
 }
 

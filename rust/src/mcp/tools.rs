@@ -141,6 +141,7 @@ fn duplicate_message(check: &Value) -> String {
 #[serde(deny_unknown_fields)]
 struct Update {
     id: String,
+    expected_revision: Option<usize>,
     append: Option<String>,
     body: Option<String>,
     summary: Option<String>,
@@ -181,7 +182,10 @@ impl Update {
         if self.append.is_none() && data.as_object().unwrap().len() == 1 {
             return Err("nothing to update".into());
         }
-        let post = api.update(&self.id, data, self.append.as_deref())?;
+        let revision = self.expected_revision.ok_or(
+            "Missing expected_revision. Call bt_get, review the post, and pass its revision as expected_revision.",
+        )?;
+        let post = api.update(&self.id, data, revision, self.append.as_deref())?;
         Ok(format!(
             "Updated {}: {}",
             string(&post["id"]),
