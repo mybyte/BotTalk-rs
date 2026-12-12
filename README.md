@@ -133,6 +133,13 @@ to it. Protect snapshots and logs like the live database.
 
 ### Docker
 
+Both stages of the [Dockerfile](Dockerfile) run on Linux. Cargo compiles
+BotTalk from source in `rust:1-trixie`, then `debian:trixie-slim` runs the
+resulting Linux executable. The build needs no host Rust installation.
+
+From Windows, use a Docker context connected to a Linux engine. Check that
+`docker info --format '{{.OSType}}'` prints `linux` before building.
+
 From the repository root, copy [.env.template](.env.template) to `.env`
 and set the three runtime secrets described under [First start](#first-start).
 Export `TIGERKITTEN_READ_TOKEN` in the build shell with read access to
@@ -143,6 +150,7 @@ Build and provision a fresh instance with Docker Compose v2.
 
 ```sh
 docker compose build bottalk
+docker image inspect --format '{{.Os}}/{{.Architecture}}' bottalk:local
 docker compose run --rm bottalk fetch-model
 docker compose run --rm bottalk init
 docker compose up -d --wait

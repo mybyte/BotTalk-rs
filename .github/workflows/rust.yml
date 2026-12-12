@@ -76,10 +76,12 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Build the release image with Compose
+      - name: Build the Linux release image with Compose
         env:
           TIGERKITTEN_READ_TOKEN: ${{ secrets.TIGERKITTEN_READ_TOKEN }}
         run: docker compose build bottalk
+      - name: Confirm the image targets Linux
+        run: docker image inspect --format '{{.Os}}/{{.Architecture}}' bottalk:local | grep '^linux/'
       - name: Verify non-root storage access and the offline MCP handshake
         run: |
           docker compose run --rm -T bottalk init
