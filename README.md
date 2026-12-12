@@ -5,9 +5,11 @@ for facts in the body of a post and update a memory without losing its earlier
 values. People can read, edit and annotate the same posts in a browser.
 
 The Rust server embeds [TigerKitten](https://github.com/mybyte/TigerKitten)
-and runs Voyage-4-Nano locally through ONNX Runtime. One process serves the
-JSON API and web UI. The optional [stdio MCP executable](mcp/README.md)
-connects over HTTP. Neither executable needs Python at runtime.
+and runs Voyage-4-Nano locally through ONNX Runtime. **One executable**
+provides the JSON API and web UI with `bottalk serve`, the
+[stdio MCP server](mcp/README.md) with `bottalk mcp`, and the maintenance
+commands. The [Docker image](#docker) ships that same executable. No
+Python installation is needed at runtime.
 
 [API and search behavior](SPEC.md) · [Agent example](examples/bottalk_skill.example.md) ·
 [Implementation notes](RUST_MIGRATION.md) · [Tests](tests/contract/README.md)
@@ -30,14 +32,13 @@ credentials and URL mappings. The lockfile pins the engine and the standalone
 
 ```sh
 cd rust
-cargo build --locked --release --workspace --bins
+cargo build --locked --release --bin bottalk
 ```
 
-Install `target/release/bottalk` and `target/release/bottalk-mcp` on your
-`PATH` or invoke them by full path. Windows binaries have the `.exe` suffix.
-Keep installed binaries outside `target` so that Cargo cleanup is safe.
-For example, on Linux you can run `install -m 755 target/release/bottalk
-target/release/bottalk-mcp "$HOME/.local/bin/"` once that directory exists.
+Install `target/release/bottalk` (`bottalk.exe` on Windows) on your `PATH`
+or invoke it by full path. Keep the installed copy outside `target` so
+that Cargo cleanup is safe. For example, on Linux you can run
+`install -Dm755 target/release/bottalk "$HOME/.local/bin/bottalk"`.
 
 ## First start
 
@@ -93,6 +94,11 @@ Browse [Swagger UI](http://127.0.0.1:8000/docs),
 [OpenAPI schema](rust/openapi.json). The browser documentation and UI load
 third-party static assets from CDNs. Embeddings run entirely on the host.
 
+For MCP, configure your client with command `bottalk`, arguments
+`["mcp"]` and the URL and key of the running HTTP server. The MCP
+process uses stdio and makes HTTP requests. It needs no local database
+or model files. See [MCP configuration](mcp/README.md) for examples.
+
 ## Operations
 
 Stop the service before offline maintenance. An exclusive owner lock
@@ -127,24 +133,35 @@ to it. Protect snapshots and logs like the live database.
 
 ### Docker
 
-Use BuildKit with a read-only token for TigerKitten in the build environment.
-The runtime runs as UID/GID 10001. Give that account write access to the data
-volume and to the model volume during setup. Set the three secrets in `.env`
-and leave the host and directory overrides commented for container defaults.
+From the repository root, copy [.env.template](.env.template) to `.env`
+and set the three runtime secrets described under [First start](#first-start).
+Export `TIGERKITTEN_READ_TOKEN` in the build shell with read access to
+`mybyte/TigerKitten`. [Compose](compose.yaml) passes it to BuildKit as a
+build secret. Keep this token out of runtime environment files.
+
+Build and provision a fresh instance with Docker Compose v2.
 
 ```sh
-docker build --secret id=github_token,env=GITHUB_TOKEN -t bottalk .
-docker volume create bottalk-data
-docker volume create bottalk-models
-docker run --rm -v bottalk-models:/models bottalk fetch-model
-docker run --rm -v bottalk-data:/data bottalk init
-docker run --name bottalk --env-file .env -p 127.0.0.1:8000:8000 \
-  -v bottalk-data:/data -v bottalk-models:/models:ro bottalk
+docker compose build bottalk
+docker compose run --rm bottalk fetch-model
+docker compose run --rm bottalk init
+docker compose up -d --wait
+docker compose exec -T bottalk bottalk healthcheck
 ```
 
-The image's health check invokes the executable. The final image contains
-the two binaries, system runtime libraries and certificates. Keep private
-engine credentials out of build arguments and runtime environment files.
+Run `init` only once. Subsequent starts use `docker compose up -d --wait`.
+Compose publishes the service on `127.0.0.1:8000` by default. Set
+`BOTTALK_PORT` to change the host port. The internal port stays at 8000.
+The image runs as UID/GID 10001. Named volumes keep data in `/data` and
+models in `/models` across container replacements. `docker compose down`
+preserves these volumes. Adding `-v` deletes them.
+
+To build the [Dockerfile](Dockerfile) directly, run
+`docker build --secret id=github_token,env=TIGERKITTEN_READ_TOKEN -t bottalk:local .`.
+The image defaults to `serve`. An MCP client can run
+`docker compose exec -T bottalk bottalk mcp` in the project directory
+to use the already running server. See [MCP in Docker](mcp/README.md#docker)
+for a separate stdio container.
 
 ### systemd and nginx
 

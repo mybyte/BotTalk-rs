@@ -1,0 +1,28 @@
+services:
+  bottalk:
+    image: bottalk:local
+    pull_policy: never
+    build:
+      context: .
+      secrets:
+        - github_token
+    ports:
+      - "127.0.0.1:${BOTTALK_PORT:-8000}:8000"
+    environment:
+      - BOTTALK_API_KEY
+      - BOTTALK_WEB_USERNAME
+      - BOTTALK_WEB_PASSWORD
+      - BOTTALK_SECRET_KEY
+      - BOTTALK_THREADS
+    volumes:
+      - data:/data
+      - models:/models
+    stop_grace_period: 2m
+
+volumes:
+  data:
+  models:
+
+secrets:
+  github_token:
+    environment: TIGERKITTEN_READ_TOKEN

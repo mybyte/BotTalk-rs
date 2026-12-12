@@ -1,7 +1,7 @@
 # BotTalk contract and retrieval tests
 
 The suite uses the Python 3.11+ standard library. It talks to a running
-BotTalk server over HTTP and to its MCP client over stdio. Each run creates,
+`bottalk serve` over HTTP and starts `bottalk mcp` over stdio. Each run creates,
 edits and deletes synthetic posts and records analytics. Use a fresh, disposable
 directory for each server. The runner accepts explicit loopback addresses and
 refuses a populated store.
@@ -11,18 +11,19 @@ refuses a populated store.
 Start BotTalk on a loopback port with the real local embedding model. In the
 test shell, set `BOTTALK_API_KEY`, `BOTTALK_WEB_USERNAME` and
 `BOTTALK_WEB_PASSWORD` to match that test instance. From the repository root,
-pass the actual path of the installed MCP executable.
+pass the path to the BotTalk executable. The runner adds the `mcp` subcommand.
 
 ```sh
 python3 tests/contract/run.py \
   --url http://127.0.0.1:18453 \
-  --mcp "$HOME/.cargo/bin/bottalk-mcp" \
+  --mcp rust/target/release/bottalk \
   --report /tmp/rust-results.json
 ```
 
-On Windows use the path to `bottalk-mcp.exe`. No shared secret appears in the
+On Windows use the path to `bottalk.exe`. No shared secret appears in the
 command arguments or report. The MCP subprocess reads a temporary secrets file
-and always targets the test URL.
+and always targets the test URL. Its data and model paths are empty, and
+the runner checks that the subprocess leaves both paths untouched.
 
 The checked-in [reference](reference.json) is a normalized run of BotTalk
 `74098ee` with native moofile 1.5.0 and the pinned Voyage files. Run
@@ -37,31 +38,34 @@ server's run. Use the same fixture and runner revision for both.
 
 The [Rust workflow](../../.github/workflows/rust.yml) checks formatting on
 pull requests. Pushes to `main`, trusted same-repository pull requests and
-manual runs also check Clippy and run the locked workspace tests. Configure
+manual runs also check Clippy, run the locked workspace tests and build
+the release image with Compose. The image check initializes and verifies
+the data volume and performs an offline MCP handshake with tool discovery. Configure
 the repository secret `TIGERKITTEN_READ_TOKEN` with read access to Contents
 on `mybyte/TigerKitten`. Fork and Dependabot pull requests run only formatting.
 
-Select **Run workflow** and enable **real_model** to build the production
-image with a BuildKit secret. The acceptance job adds Python in a separate
-test image. It runs both production binaries as the unprivileged user with
+Select **Run workflow** and enable **real_model** for full acceptance
+using that image. The additional step adds Python in a separate
+test image. It runs the production binary in both modes as the unprivileged user with
 a new database and temporary credentials. The model download requires
 access to Hugging Face. The job neither publishes the image nor uploads
 data or private dependency caches.
 
-With locally built binaries, the same test needs only the standard library.
+With a locally built binary, the same test needs only the standard library.
 Pass an existing model directory to reuse its files after checksum checks.
 Omit that option to download into the temporary test directory.
 
 ```sh
 python3 tests/contract/ci.py \
-  --server rust/target/debug/bottalk --mcp rust/target/debug/bottalk-mcp \
+  --server rust/target/release/bottalk \
   --model-dir "$HOME/.cache/bottalk/voyage-4-nano"
 ```
 
-The runner waits for a successful health probe, checks retrieval metrics
-against the fixture's perfect reference scores, verifies the stopped store
-and restores its backup to a separate directory. It compares all posts,
-including history, plus search and access counts after restart and restore.
+The runner waits for a successful health probe, compares the results with
+the reference, verifies the stopped store and restores its backup to a
+separate directory. It rebuilds indexes and vectors there, then compares
+all posts, including history, plus search and access counts after restart
+and restore.
 
 ## Interpret results
 
@@ -82,13 +86,7 @@ including history, plus search and access counts after restart and restore.
   or different usage counts. These small fixtures help find regressions.
   Use a separate representative workload to measure production capacity.
 
-## End-to-end and capacity checks
-
-`ci.py --server /path/to/bottalk --mcp /path/to/bottalk-mcp` runs the full
-suite in a temporary directory, stops and restarts the server, backs up
-and restores the store, rebuilds indexes and vectors, and compares the
-restored posts, history and usage counts. Pass `--model-dir /path/to/model`
-to reuse the three cached files. Otherwise it fetches them for this run.
+## Capacity checks
 
 Use `benchmark.py --url http://127.0.0.1:18453 --report timings.json` for
 independent serial HTTP workloads. The defaults are 10 and 30 synthetic

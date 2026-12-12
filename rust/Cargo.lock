@@ -268,6 +268,7 @@ dependencies = [
  "dotenvy",
  "hex",
  "hmac",
+ "hostname",
  "indexmap",
  "minijinja",
  "rand 0.9.5",
@@ -289,16 +290,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "v4nano-embed",
-]
-
-[[package]]
-name = "bottalk-mcp"
-version = "0.1.0"
-dependencies = [
- "hostname",
- "reqwest",
- "serde",
- "serde_json",
 ]
 
 [[package]]

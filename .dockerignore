@@ -5,6 +5,4 @@
 !rust/openapi.json
 !rust/src/**/*.rs
 !rust/templates/*.html
-!rust/mcp/Cargo.toml
-!rust/mcp/src/**/*.rs
-!rust/mcp/src/tools.json
+!rust/src/mcp/tools.json

@@ -65,7 +65,7 @@ def snapshot(client):
     return page, stats["total_searches"], stats["total_accesses"]
 
 
-def acceptance(server, mcp, model_dir, work):
+def acceptance(server, model_dir, work):
     data, backup, restored = work / "live", work / "backup", work / "restored"
     report = work / "contract.json"
     os.environ.update(
@@ -81,7 +81,7 @@ def acceptance(server, mcp, model_dir, work):
     command(server, "init")
     with serve(server, data) as client:
         subprocess.run(
-            [sys.executable, "-B", SUITE, "--url", client.url, "--mcp", mcp, "--report", report,
+            [sys.executable, "-B", SUITE, "--url", client.url, "--mcp", server, "--report", report,
              "--baseline", SUITE.with_name("reference.json")],
             check=True, timeout=900,
         )
@@ -105,13 +105,12 @@ def acceptance(server, mcp, model_dir, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--server", required=True, type=Path)
-    parser.add_argument("--mcp", required=True, type=Path)
+    parser.add_argument("--server", required=True, type=Path, help="BotTalk executable for serve and mcp")
     parser.add_argument("--model-dir", type=Path, help="Reuse a verified model directory")
     args = parser.parse_args()
     if not __debug__:
         parser.error("run without -O so contract assertions are enabled")
-    server, mcp = args.server.resolve(strict=True), args.mcp.resolve(strict=True)
+    server = args.server.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="bottalk-ci-") as root:
         work = Path(root).resolve()
         model_dir = args.model_dir.resolve() if args.model_dir else work / "models"
@@ -119,7 +118,7 @@ def main():
         try:
             # Keep the caller's .env out of this fresh installation.
             os.chdir(work)
-            acceptance(server, mcp, model_dir, work)
+            acceptance(server, model_dir, work)
         finally:
             os.chdir(previous)
 

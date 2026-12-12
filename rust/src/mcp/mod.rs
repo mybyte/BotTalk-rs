@@ -28,7 +28,8 @@ fn handle(api: &Api, schemas: &[Value], message: Value) -> Option<Value> {
                 .unwrap_or(PROTOCOLS[0]);
             json!({
                 "protocolVersion": version, "capabilities": {"tools": {}},
-                "serverInfo": {"name": "bottalk", "version": env!("CARGO_PKG_VERSION")},
+                // Keep the stdio server's advertised version independent of the HTTP API.
+                "serverInfo": {"name": "bottalk", "version": "0.1.0"},
                 "instructions": INSTRUCTIONS
             })
         }
@@ -54,7 +55,7 @@ fn handle(api: &Api, schemas: &[Value], message: Value) -> Option<Value> {
     Some(json!({"jsonrpc":"2.0", "id":id, "result":result}))
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+pub(super) fn run() -> anyhow::Result<()> {
     let api = Api::from_env()?;
     let schemas: Vec<Value> = serde_json::from_str(include_str!("tools.json"))?;
     let mut output = io::stdout().lock();

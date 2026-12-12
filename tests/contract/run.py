@@ -258,7 +258,8 @@ def check_analytics(api, ids):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", required=True, help="empty test server, e.g. http://127.0.0.1:18452")
-    parser.add_argument("--mcp", required=True, type=Path, help="stdio binary or Python script")
+    parser.add_argument("--mcp", required=True, type=Path,
+                        help="BotTalk executable to run with 'mcp', or the Python reference script")
     parser.add_argument("--report", type=Path, help="write JSON results, rankings and request timings")
     parser.add_argument("--baseline", type=Path, help="compare against a previous run's JSON report")
     args = parser.parse_args()
@@ -266,7 +267,7 @@ def main():
         parser.error("run without -O so contract assertions are enabled")
     client = Client(args.url)
     if not args.mcp.is_file():
-        parser.error(f"no MCP executable at {args.mcp}")
+        parser.error(f"no BotTalk executable or reference script at {args.mcp}")
     baseline = json.loads(args.baseline.read_text(encoding="utf-8")) if args.baseline else None
     preflight(client)
     ranking, ids = replay(client.api)

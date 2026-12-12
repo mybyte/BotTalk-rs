@@ -5,7 +5,8 @@
 The Rust implementation is in [rust/](rust/). For current commands see the
 [operator guide](README.md), [API specification](SPEC.md) and
 [verification report](tests/contract/RESULTS.md). The design below records
-the original plan. References to the previous implementation are pinned
+the original plan with one packaging change. The same executable now runs
+`bottalk serve` and `bottalk mcp`. References to the previous implementation are pinned
 to its source revision.
 
 Ship a Rust server that existing bots, browsers and MCP clients can use at the
@@ -40,7 +41,7 @@ parallel once the storage layout and interfaces in step 3 are stable.
 | 3. Deliver one working path | Implement `init`, `serve`, health, authentication, create, get, edit and one body-aware hybrid query. Include actual embedding, history and event writes. | An HTTP test proves the first-post scenario above. An induced write conflict preserves both prior values. A failed embedding leaves the original post intact. |
 | 4. Complete bot behavior | Add remaining post operations, browsing, tags, lint, related posts, all search modes, confidence, dedupe, stats and API documentation. | The post and search comparisons pass. The existing Python MCP client can complete all four tools against Rust. |
 | 5. Complete human and reporting behavior | Port signed sessions, the six templates, form actions and the shared analytics report. | All 25 routes pass the contract suite after steps 4 and 5. Compare redirects and reports, including an access exactly five minutes after a search. |
-| 6. Package and release | Ship the Rust server, stdio MCP executable, container and systemd launch path. Update operator and client documentation and retire the Python runtime and moofile maintenance scripts. | Pass the release gates on the target architecture. Verify a fresh install, restart and TigerKitten restore without Python or a moofile database. |
+| 6. Package and release | Ship one Rust executable with HTTP and stdio MCP modes, a container and a systemd launch path. Update operator and client documentation and retire the Python runtime and moofile maintenance scripts. | Pass the release gates on the target architecture. Verify a fresh install, restart and TigerKitten restore without Python or a moofile database. |
 
 ## Baseline and dependency choices
 
@@ -90,7 +91,7 @@ small command-line entry point. TigerKitten is the sole storage engine.
 | Search logic in database and routes | `bottalk::{embedding,search}` | Produce versioned vectors, combine candidates and compute confidence and dedupe decisions. Tests can supply fixed vectors and scores. |
 | [Web routes](https://github.com/patw/BotTalk/blob/74098ee6c878c21e0280940a8a49aa43d123b3df/bot_talk/web_routes.py), [sessions](https://github.com/patw/BotTalk/blob/74098ee6c878c21e0280940a8a49aa43d123b3df/bot_talk/web_auth.py), [templates](https://github.com/patw/BotTalk/tree/74098ee6c878c21e0280940a8a49aa43d123b3df/bot_talk/templates) | `bottalk::web` | Adapt templates to MiniJinja with escaping, date and URL helpers. Call the same post and analytics operations as HTTP clients. |
 | [Maintenance tools](https://github.com/patw/BotTalk/tree/74098ee6c878c21e0280940a8a49aa43d123b3df/tools) | `bottalk` maintenance commands | Use TigerKitten backup and verification, rebuild indexes and refresh embeddings when the model changes. |
-| [MCP client](https://github.com/patw/BotTalk/blob/74098ee6c878c21e0280940a8a49aa43d123b3df/mcp/bottalk_mcp.py) | `bottalk-mcp` | Standalone stdio process calling HTTP. It never opens the database. |
+| [MCP client](https://github.com/patw/BotTalk/blob/74098ee6c878c21e0280940a8a49aa43d123b3df/mcp/bottalk_mcp.py) | `bottalk mcp` | Stdio process calling HTTP. It never opens the database. |
 
 Open one owner-local `Store` per server process. Use bounded blocking workers for
 database calls and a separate bounded pool for ONNX. Keep cursors and transactions

@@ -1,23 +1,28 @@
 # syntax=docker/dockerfile:1
-# docker build --secret id=github_token,env=GITHUB_TOKEN -t bottalk .
+# docker build --secret id=github_token,env=TIGERKITTEN_READ_TOKEN -t bottalk:local .
 FROM rust:1-trixie AS build
 WORKDIR /build
-COPY rust/ ./
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+COPY rust/Cargo.toml rust/Cargo.lock ./
 
-# Give only the fetch step a read-only token scoped to TigerKitten's URL.
-# Cargo uses Git's CLI here so the credentials never appear in a remote URL.
-RUN --mount=type=secret,id=github_token \
+# Let Cargo discover the binary target before copying the real sources.
+# Only this layer needs a read-only token scoped to TigerKitten's URL.
+RUN --mount=type=secret,id=github_token,required=true \
     set -eu; \
-    if [ -s /run/secrets/github_token ]; then \
-        auth="$(printf 'x-access-token:%s' "$(cat /run/secrets/github_token)" | base64 -w0)"; \
-        export GIT_CONFIG_COUNT=1 \
-               GIT_CONFIG_KEY_0=http.https://github.com/mybyte/TigerKitten.extraHeader \
-               GIT_CONFIG_VALUE_0="Authorization: Basic $auth"; \
-    fi; \
+    mkdir src && touch src/main.rs; \
+    auth="$(printf 'x-access-token:%s' "$(cat /run/secrets/github_token)" | base64 -w0)"; \
+    export GIT_CONFIG_COUNT=1 \
+           GIT_CONFIG_KEY_0=http.https://github.com/mybyte/TigerKitten.extraHeader \
+           GIT_CONFIG_VALUE_0="Authorization: Basic $auth"; \
     GIT_TERMINAL_PROMPT=0 CARGO_NET_GIT_FETCH_WITH_CLI=true cargo fetch --locked
 
+COPY rust/src/ src/
+COPY rust/templates/ templates/
+COPY rust/openapi.json ./
 # The ONNX Runtime build script fetches and verifies its native static library.
-RUN cargo build --locked --release --workspace --bins
+RUN cargo build --locked --release --bin bottalk \
+    && install -m 0755 target/release/bottalk /usr/local/bin/bottalk \
+    && cargo clean
 
 FROM debian:trixie-slim
 RUN apt-get update \
@@ -27,9 +32,10 @@ RUN apt-get update \
     && useradd --uid 10001 --gid bottalk --home-dir /app --no-create-home --shell /usr/sbin/nologin bottalk \
     && install -d -o bottalk -g bottalk -m 0700 /data /models
 WORKDIR /app
-COPY --from=build /build/target/release/bottalk /build/target/release/bottalk-mcp /usr/local/bin/
+COPY --from=build /usr/local/bin/bottalk /usr/local/bin/bottalk
 USER 10001:10001
 ENV BOTTALK_HOST=0.0.0.0 BOTTALK_PORT=8000 BOTTALK_DATA_DIR=/data BOTTALK_MODEL_DIR=/models
+ENV BOTTALK_URL=http://127.0.0.1:8000
 VOLUME ["/data", "/models"]
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \

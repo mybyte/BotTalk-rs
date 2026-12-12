@@ -1,4 +1,4 @@
-"""Replay the same NDJSON messages against either stdio client."""
+"""Replay the same NDJSON messages against 'bottalk mcp' or the Python reference."""
 
 import json
 import os
@@ -12,9 +12,10 @@ from replay import FIXTURE
 
 
 def exercise_mcp(client, program, ids):
-    command = [str(program)]
-    if program.suffix == ".py":
-        command.insert(0, sys.executable)
+    if program.suffix.lower() == ".py":
+        command = [sys.executable, str(program)]
+    else:
+        command = [str(program), "mcp"]
 
     def call(name, **args):
         return {"method": "tools/call", "params": {"name": name, "arguments": args}}
@@ -40,12 +41,16 @@ def exercise_mcp(client, program, ids):
     with tempfile.TemporaryDirectory() as work:
         secret = Path(work) / "fixture.env"
         secret.write_text(f"BOTTALK_API_KEY = {client.key}\n", encoding="utf-8")
+        # MCP must work on a machine without a local database or Voyage model.
+        data, model = Path(work) / "data", Path(work) / "model"
         env = {**os.environ, "BOTTALK_URL": client.url, "BOTTALK_IDENTITY": "contract",
+               "BOTTALK_DATA_DIR": str(data), "BOTTALK_MODEL_DIR": str(model),
                "BOTTALK_SECRETS_FILE": str(secret), "PYTHONIOENCODING": "utf-8",
                "NO_PROXY": "127.0.0.1,::1", "no_proxy": "127.0.0.1,::1"}
         env.pop("BOTTALK_API_KEY", None)
         result = subprocess.run(command, input="\n".join(frames) + "\n", text=True,
-                                encoding="utf-8", capture_output=True, timeout=180, env=env, check=True)
+                                encoding="utf-8", capture_output=True, timeout=180, env=env, cwd=work, check=True)
+        assert not data.exists() and not model.exists(), "MCP touched local storage or model files"
     if f"Bearer {client.key}" in result.stdout + result.stderr:
         raise AssertionError("MCP leaked bearer credentials")
     replies = [json.loads(line) for line in result.stdout.splitlines()]

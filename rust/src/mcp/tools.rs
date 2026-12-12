@@ -1,5 +1,5 @@
-use crate::api::Api;
-use crate::text::{format_post, format_search, post_line, string};
+use super::api::Api;
+use super::text::{format_post, format_search, post_line, string};
 use serde::Deserialize;
 use serde_json::{Value, json};
 

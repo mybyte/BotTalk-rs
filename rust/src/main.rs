@@ -1,3 +1,5 @@
+mod mcp;
+
 use std::{
     env, fs,
     net::IpAddr,
@@ -18,7 +20,10 @@ use clap::{Parser, Subcommand};
 use tokio::{net::TcpListener, signal};
 
 #[derive(Parser)]
-#[command(version, about = "BotTalk memory board and offline maintenance")]
+#[command(
+    version,
+    about = "BotTalk memory board, MCP server and offline maintenance"
+)]
 struct Cli {
     /// Dedicated TigerKitten directory.
     #[arg(
@@ -50,6 +55,8 @@ enum Command {
     FetchModel,
     /// Open an initialized store and serve the web and JSON routes.
     Serve,
+    /// Run the stdio MCP server against the BotTalk HTTP API at BOTTALK_URL.
+    Mcp,
     /// Check the running server over HTTP without opening its database.
     Healthcheck,
     /// Verify the schema, indexes, vectors and edit history offline.
@@ -81,17 +88,22 @@ impl Cli {
 }
 
 fn main() -> Result<()> {
-    if Path::new(".env").try_exists()? {
+    let mut cli = Cli::parse();
+    // An MCP host chooses the working directory. Never send a key from
+    // an unrelated project's .env to the remote HTTP endpoint.
+    if !matches!(cli.command, Command::Mcp) && Path::new(".env").try_exists()? {
         // Avoid including a malformed line with a credential in an error.
         dotenvy::from_path(".env").map_err(|_| anyhow::anyhow!("Could not load .env"))?;
+        // Resolve clap's environment-backed defaults after loading the file.
+        cli = Cli::parse();
     }
-    let cli = Cli::parse();
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .init();
     let dir = &cli.data_dir;
     let fingerprint = embedding::fingerprint();
     match &cli.command {
+        Command::Mcp => return mcp::run(),
         Command::Init => Repo::init(dir, &fingerprint)?,
         Command::FetchModel => {
             let path = cli.model_path()?;
